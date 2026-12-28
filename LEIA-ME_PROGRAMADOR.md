@@ -46,7 +46,7 @@ cd triagem && python3 -B -m unittest teste_triagem     # 13 testes
 | `perfil_<nicho>.json` | Conteúdo de cada nicho |
 | `celular/` | Scripts de instalação no servidor e serviço do systemd |
 
-`DIARIO_CONTINUIDADE.md` tem o histórico de decisões e problemas. As partes mais antigas falam do sistema anterior (n8n e Docker), que foi abandonado.
+`DIARIO_CONTINUIDADE.md` (entregue à parte, fora do Git) tem o histórico de decisões e problemas. As partes mais antigas falam do sistema anterior (n8n e Docker), que foi abandonado.
 
 ## Regras do projeto
 
@@ -61,7 +61,7 @@ cd triagem && python3 -B -m unittest teste_triagem     # 13 testes
 
 - **Não há login.** Quem alcança a porta pode tudo, inclusive publicar e apagar. A proteção hoje é só a rede.
 - `app.py`, `tela.html` e `teste_app.py` estão grandes (cerca de 100 a 160 KB cada).
-- Não há controle de versão neste projeto ainda; as versões são cópias de pasta.
+- O Git começou em 28/12/2026; antes disso as versões eram cópias de pasta, sem histórico.
 - O app publica Reels, mas ainda não publica carrosséis. No TikTok, só envia rascunho.
 - Fotos HEIC (iPhone) ainda não são aceitas, e o disco do servidor não é criptografado.
 
