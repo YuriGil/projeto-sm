@@ -1,0 +1,25 @@
+__pycache__/
+*.pyc
+# dados, chaves e material de clientes nunca entram aqui
+.env*
+*.key
+*.pem
+*token*.json
+*cookie*
+*.db
+*.db-*
+*.sqlite*
+*.log
+*.zip
+*.jpg
+*.jpeg
+*.heic
+*.webp
+*.mp4
+*.mov
+*.mkv
+*.m4v
+*.webm
+*.mp3
+*.m4a
+*.wav

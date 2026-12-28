@@ -1,0 +1,83 @@
+{
+  "nicho": "gastronomia",
+  "perguntas": ["Você faria em casa?", "Doce ou salgado: qual vem primeiro?", "Quem você chamaria para provar?", "Qual comida tem gosto de infância para você?", "Você comeria a primeira mordida ou a última?"],
+  "nome": "Gastronomia e comida",
+  "obra": "o prato",
+  "som": 0,
+  "continuo": false,
+  "olhando": "e eu olhando pra essa panela",
+  "estilos": ["Doces", "Massas", "Carnes", "Pães", "Lanches", "Comida caseira", "Vegetariana", "Frutos do mar", "Bebidas", "Confeitaria"],
+  "textos": [
+    {"tom": "humor", "texto": "a receita serve quatro\nou eu sozinho"},
+    {"tom": "humor", "texto": "era só pra provar\no prato:"},
+    {"tom": "humor", "texto": "dieta começa segunda\nhoje é hoje"},
+    {"tom": "humor", "texto": "“só um pedacinho”\no pedacinho:"},
+    {"tom": "humor", "texto": "quem cozinha não lava\né a lei"},
+    {"tom": "misterio", "precisa": ["cortando"], "texto": "espera a hora de cortar"},
+    {"tom": "misterio", "texto": "tem um ingrediente aí\nque ninguém adivinha"},
+    {"tom": "misterio", "texto": "parecia simples\nolha o final"},
+    {"tom": "misterio", "texto": "adivinha o que tem dentro"},
+    {"tom": "ousado", "texto": "pouco recheio?\naqui não"},
+    {"tom": "ousado", "texto": "não veja isso com fome"},
+    {"tom": "ousado", "texto": "a medida é o coração\ne ele é exagerado"},
+    {"tom": "emocao", "texto": "tem cheiro de casa de vó"},
+    {"tom": "emocao", "texto": "comida boa\né a que junta gente"},
+    {"tom": "emocao", "texto": "feito devagar\nservido com carinho"},
+    {"tom": "arte", "texto": "come primeiro com o olho"},
+    {"tom": "arte", "texto": "sem pressa\nfogo baixo"},
+    {"tom": "arte", "texto": "olha essa textura"},
+    {"tom": "real", "texto": "cozinha de verdade\nfaz bagunça"},
+    {"tom": "real", "precisa": ["prato"], "texto": "do começo ao prato"},
+    {"tom": "real", "texto": "a parte que ninguém mostra"},
+    {"tom": "aleatorio", "texto": "isto é um tutorial de xadrez"},
+    {"tom": "aleatorio", "texto": "a colher sabe demais"},
+    {"tom": "aleatorio", "texto": "um pombo pediu a receita"},
+    {"tom": "ousado", "temas": ["Doces", "Confeitaria"], "texto": "sobremesa primeiro\na vida é curta"},
+    {"tom": "arte", "temas": ["Confeitaria"], "precisa": ["cortando"], "texto": "quase deu pena de cortar"},
+    {"tom": "emocao", "temas": ["Pães"], "texto": "esse cheiro\nnão cabe no vídeo"},
+    {"tom": "humor", "temas": ["Massas"], "texto": "a quantidade certa de macarrão\nnão existe"},
+    {"tom": "misterio", "temas": ["Carnes"], "so_video": true, "texto": "ouve essa crosta"},
+    {"tom": "humor", "formatos": ["acelerado"], "texto": "queria a louça\nrápida assim"},
+    {"tom": "arte", "formatos": ["acelerado"], "texto": "demorou?\nvaleu cada minuto"},
+    {"tom": "misterio", "formatos": ["acelerado", "dois_tempos"], "so_video": true, "texto": "a parte que ninguém vê\na parte que todo mundo come"},
+    {"tom": "ousado", "temas": ["Lanches"], "texto": "guardanapo?\nvai precisar de vários"}
+  ],
+  "artes": [
+    {"nome": "Do começo ao prato", "dica": "Mostra o preparo, com o dia e a hora de cada foto.",
+     "legenda": "Do começo ao prato. Arrasta pro lado e tenta não sentir fome.\n\nVocê provaria?",
+     "paginas": [
+       {"tipo": "capa", "foto": "ultima", "titulo": "do começo ao prato", "texto": ""},
+       {"tipo": "foto", "foto": "etapas", "titulos": ["o começo", "quase lá", "tá servido"]},
+       {"tipo": "contato", "foto": "primeira", "titulo": "deu fome?", "texto": "{contato}"}]},
+    {"nome": "Come com o olho", "dica": "A mesma foto, cada vez mais perto.",
+     "legenda": "Chega mais perto. Só não morde a tela.",
+     "paginas": [
+       {"tipo": "capa", "foto": "ultima", "titulo": "come com o olho", "texto": ""},
+       {"tipo": "foto", "foto": "ultima", "titulo": "mais perto", "texto": "", "zoom": 170},
+       {"tipo": "foto", "foto": "ultima", "titulo": "olha essa textura", "texto": "", "zoom": 270}]}
+  ],
+  "musicas": {
+    "ousado": ["latin", "trap"],
+    "arte": ["jazz", "bossa nova"],
+    "humor": ["funny", "funk"],
+    "misterio": ["suspense", "reels sound reveal"],
+    "emocao": ["acoustic", "soul"],
+    "real": ["groove", "samba"],
+    "aleatorio": ["quirky", "comedy"]
+  },
+  "cortina": {"nome": "Do ingrediente ao prato", "etapa": "ingredientes", "selos": ["antes", "depois"]},
+  "na_foto": {
+    "obra": ["a close-up photo of a plated dish", "delicious food on a plate", "a cook finishing a dish"],
+    "fora": [["an empty table", "a wall in the background", "furniture and floor"], ["clothes fabric", "an apron"], ["dirty dishes in a sink", "kitchen cabinets"]],
+    "inteira": ["a photo of a whole dish on a table", "a plate of food seen from above", "a wide shot of a table with food"],
+    "perto": ["an extreme close-up of food texture", "a macro photo of sauce and crumbs", "a cropped detail of food"]
+  },
+  "visao": {
+    "ingredientes": {"nome": "Ingredientes", "papel": "contexto", "ordem": 1, "legenda": "os ingredientes", "pede": ["preparo", "fogo"], "frases": ["raw ingredients on a kitchen counter", "fresh vegetables and groceries on a table"]},
+    "preparo": {"nome": "Preparo", "papel": "processo", "ordem": 2, "legenda": "o preparo", "frases": ["hands kneading dough or mixing ingredients in a bowl", "a person chopping ingredients on a cutting board"]},
+    "fogo": {"nome": "No fogo", "papel": "processo", "ordem": 3, "legenda": "no fogo", "frases": ["food cooking in a pan on a stove", "food baking in an oven or grilling over fire"]},
+    "prato": {"nome": "Prato pronto", "papel": "resultado", "ordem": 4, "legenda": "pronto", "frases": ["a close-up photo of a finished plated dish of food", "a photo of delicious food ready to eat"]},
+    "cortando": {"nome": "Cortando ou servindo", "papel": "resultado", "ordem": 5, "legenda": "hora de servir", "frases": ["a hand cutting into a finished cake or dish to show the inside", "food being served onto a plate"]},
+    "nada": {"nome": "Nada útil", "papel": "nada", "ordem": 0, "frases": ["a blurry photo of the floor", "a photo of a blank wall", "an accidental photo of nothing"]}
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "nicho": "musica",
+  "perguntas": ["Que música você quer ouvir na próxima?", "Você toca algum instrumento?", "Qual parte você mais gostou?"],
+  "nome": "Música e instrumentos",
+  "obra": "a música",
+  "som": 100,
+  "continuo": true,
+  "olhando": "e o vizinho já desistiu de mim",
+  "estilos": ["Violão", "Guitarra", "Baixo", "Bateria", "Teclado", "Voz", "Sopro", "Cordas", "Produção", "Construção e reparo"],
+  "textos": [
+    {"tom": "humor", "texto": "o vizinho pediu bis\n(ele pediu silêncio)"},
+    {"tom": "humor", "texto": "só mais uma vez\n47 vezes depois:"},
+    {"tom": "humor", "texto": "afinei\ndesafinou\nafinei"},
+    {"tom": "humor", "texto": "ensaio marcado às 19h\ntodo mundo às 20h40"},
+    {"tom": "humor", "texto": "errei com muita confiança"},
+    {"tom": "misterio", "so_video": true, "texto": "espera entrar a segunda parte"},
+    {"tom": "misterio", "texto": "começou com uma nota só"},
+    {"tom": "misterio", "so_video": true, "texto": "ouve de novo\nagora de fone"},
+    {"tom": "misterio", "so_video": true, "texto": "adivinha qual é\nantes do refrão"},
+    {"tom": "ousado", "so_video": true, "texto": "aumenta o volume\ndepois a gente conversa"},
+    {"tom": "ousado", "texto": "baixinho não tem graça"},
+    {"tom": "ousado", "so_video": true, "texto": "sem playback\nsem desculpa"},
+    {"tom": "emocao", "texto": "tem coisa que só sai tocando"},
+    {"tom": "emocao", "texto": "essa eu toco de olho fechado"},
+    {"tom": "emocao", "texto": "não sei explicar\nentão toquei"},
+    {"tom": "arte", "so_video": true, "texto": "repara na mão esquerda", "temas": ["Violão", "Guitarra", "Baixo", "Cordas"]},
+    {"tom": "arte", "texto": "o silêncio também é nota"},
+    {"tom": "arte", "texto": "uma nota de cada vez"},
+    {"tom": "arte", "so_video": true, "texto": "ouve o detalhe no fundo"},
+    {"tom": "real", "so_video": true, "texto": "sem corte\ndo jeito que saiu"},
+    {"tom": "real", "texto": "quarto, instrumento\ne nenhuma pressa"},
+    {"tom": "real", "texto": "mais um dia\nmais um ensaio"},
+    {"tom": "aleatorio", "texto": "um pombo parou pra ouvir"},
+    {"tom": "aleatorio", "texto": "isto é um vídeo de jardinagem"},
+    {"tom": "aleatorio", "texto": "beba água\ne afine o instrumento"},
+    {"tom": "ousado", "temas": ["Guitarra"], "texto": "o botão de volume\né só enfeite"},
+    {"tom": "humor", "temas": ["Baixo"], "texto": "ninguém repara no baixo\naté ele parar"},
+    {"tom": "humor", "temas": ["Bateria"], "texto": "o prédio inteiro\nconhece essa virada"},
+    {"tom": "arte", "temas": ["Bateria"], "so_video": true, "texto": "repara no pé"},
+    {"tom": "emocao", "temas": ["Voz"], "texto": "cantei baixinho\npra não acordar ninguém"},
+    {"tom": "arte", "temas": ["Produção"], "texto": "cada camada\nentrou por um motivo"},
+    {"tom": "arte", "temas": ["Construção e reparo"], "texto": "antes do som\nvem a madeira"},
+    {"tom": "misterio", "temas": ["Construção e reparo"], "so_video": true, "texto": "chegou mudo\nescuta agora"}
+  ],
+  "artes": [
+    {"nome": "Do ensaio ao som", "dica": "Mostra o caminho, com o dia e a hora de cada foto.",
+     "legenda": "Do primeiro ensaio até aqui. Arrasta pro lado.\n\nQual parte você mais gosta de ver?",
+     "paginas": [
+       {"tipo": "capa", "foto": "ultima", "titulo": "do ensaio ao som", "texto": "{dias} dias entre uma coisa e outra"},
+       {"tipo": "foto", "foto": "etapas", "titulos": ["o começo", "quase lá", "agora sim"]},
+       {"tipo": "contato", "foto": "primeira", "titulo": "bora fazer um som?", "texto": "{contato}"}]},
+    {"nome": "Repara no instrumento", "dica": "A mesma foto, cada vez mais perto.",
+     "legenda": "Chega mais perto. Ele não morde.",
+     "paginas": [
+       {"tipo": "capa", "foto": "ultima", "titulo": "repara nisso", "texto": ""},
+       {"tipo": "foto", "foto": "ultima", "titulo": "mais perto", "texto": "", "zoom": 170},
+       {"tipo": "foto", "foto": "ultima", "titulo": "pronto, agora imagina o som", "texto": "", "zoom": 270}]}
+  ],
+  "na_foto": {
+    "obra": ["hands playing a musical instrument", "a close-up photo of a musical instrument", "a singer performing into a microphone"],
+    "fora": [["a wall in the background", "furniture and floor", "cables on the floor"], ["clothes fabric", "a pair of pants"], ["a dark empty stage", "a crowd of people seen from behind"]],
+    "inteira": ["a musician playing on a stage seen from a distance", "a wide shot of a band performing", "a person holding a whole instrument"],
+    "perto": ["an extreme close-up of fingers on strings", "a macro photo of an instrument", "a cropped detail of an instrument"]
+  },
+  "visao": {
+    "instrumento": {"nome": "Só o instrumento", "papel": "contexto", "ordem": 1, "legenda": "o instrumento", "frases": ["a photo of a musical instrument with nobody playing it", "a guitar on a stand"]},
+    "estudio": {"nome": "Estúdio e equipamento", "papel": "contexto", "ordem": 1, "legenda": "o estúdio", "frases": ["a music recording studio with audio equipment", "a computer screen showing music production software"]},
+    "oficina": {"nome": "Construção ou reparo", "papel": "processo", "ordem": 2, "legenda": "na oficina", "frases": ["a luthier building a musical instrument in a workshop", "hands repairing a musical instrument with tools"]},
+    "cantando": {"nome": "Cantando", "papel": "resultado", "ordem": 4, "legenda": "cantando", "frases": ["a person singing into a microphone", "a band performing live on stage"]},
+    "tocando": {"nome": "Tocando", "papel": "resultado", "ordem": 5, "legenda": "tocando", "frases": ["a musician playing a musical instrument", "a close-up photo of hands playing a musical instrument"]},
+    "nada": {"nome": "Nada útil", "papel": "nada", "ordem": 0, "frases": ["a blurry photo of the floor", "a photo of a blank wall", "an accidental photo of nothing"]}
+  }
+}

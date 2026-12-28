@@ -1,0 +1,1013 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{{PRODUTO}}</title>
+<link rel="manifest" href="/app.webmanifest"><link rel="icon" href="/icone-192.png"><meta name="theme-color" content="#f8f7f3">
+<link rel="stylesheet" href="/visual/estilo.css">
+<link rel="stylesheet" href="/marca.css" id="veste" media="not all">
+<script>if(localStorage.getItem('cores')==='marca')document.getElementById('veste').media='all'</script>
+</head>
+<body>
+<header><h1><img src="/icone-192.png" alt="" width="32" height="32">{{PRODUTO}} <small id="casa-nome" class="fraco"></small></h1>
+<nav id="areas" aria-label="Áreas"></nav></header>
+<div id="envio" class="fraco" role="status"></div>
+<div id="andamento" role="status" hidden></div>
+<div id="topo"></div>
+<main id="conteudo"><div class="esperando-aqui"><span class="girando grande"></span>Abrindo…</div></main>
+<div id="aviso" role="status"></div>
+<script src="/carregando.js"></script>
+<script src="/redes.js"></script>
+<script src="/editor.js"></script>
+<script src="/midia.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let recebido='';
+let dados=null,aba='inicio',ultimo='',relogio;
+const el=(tag,props={},...filhos)=>{const e=Object.assign(document.createElement(tag),props);e.append(...filhos);return e};
+const s=n=>n.toFixed(1).replace('.',',')+' s';
+function avisar(t){$('aviso').textContent=t;clearTimeout(relogio);relogio=setTimeout(()=>$('aviso').textContent='',3500)}
+async function enviar(rota,corpo,certo){
+  try{
+    const r=await fetch(rota,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)});
+    const j=await r.json();if(!r.ok)throw Error(j.erro);avisar(certo);await carregar(true);return j||true;
+  }catch(e){avisar('Não salvou: '+e.message);return false}
+}
+function botoes(g,video,rotulos){
+  const caixa=el('div',{className:'linha'});
+  for(const [acao,texto] of rotulos){
+    const b=el('button',{textContent:texto});b.setAttribute('aria-pressed',g.acao===acao);
+    b.onclick=()=>{
+      if(acao!=='trocar')return enviar('/api/decisao',{sugestao:g.id,acao},'Escolha guardada');
+      if(g.tipo==='capa')return enviar('/api/decisao',{sugestao:g.id,acao,inicio:video.currentTime},'Nova capa guardada: '+s(video.currentTime));
+      if(caixa.querySelector('input'))return;
+      const a=el('input',{type:'number',step:.1,min:0,value:g.novo_inicio??g.inicio}),f=el('input',{type:'number',step:.1,min:0,value:g.novo_fim??g.fim});
+      a.setAttribute('aria-label','Início em segundos');f.setAttribute('aria-label','Fim em segundos');
+      const ok=el('button',{textContent:'Salvar corte'});
+      ok.onclick=()=>enviar('/api/decisao',{sugestao:g.id,acao,inicio:a.valueAsNumber,fim:f.valueAsNumber},'Corte guardado');
+      caixa.append('de',a,'até',f,'segundos',ok);a.focus();
+    };
+    caixa.append(b);
+  }
+  return caixa;
+}
+function tocar(video,a,b){
+  video.currentTime=a;video.play();
+  video.ontimeupdate=()=>{if(b!=null&&video.currentTime>=b){video.pause();video.ontimeupdate=null}};
+}
+const nomeDe=p=>dados.trabalhos?.find(t=>t.pasta===p)?.nome||p;
+const vazio=()=>({nome:'',tema:'',nicho:'tatuagem',autorizado:false});
+let criando=false,rascunho=vazio(),ajusteAberto=false,detalheAberto=false,enviando=false;
+async function escolherTrabalho(pasta){
+  if(!await enviar('/api/trabalho',{pasta},'Agora estou em: '+nomeDe(pasta)))return;
+  arte=null;projetoArte='';marcadas=[];$('conteudo').replaceChildren();desenhar();
+}
+function trocarTrabalho(){
+  const l=dados.trabalhos||[];
+  return [el('div',{className:'linha',role:'group',ariaLabel:'Trabalho'},...l.map(t=>{const b=el('button',{textContent:t.nome,onclick:()=>t.pasta!==dados.trabalho&&escolherTrabalho(t.pasta)});b.setAttribute('aria-pressed',t.pasta===dados.trabalho);return b}),
+    el('button',{textContent:'+ Novo trabalho',onclick:()=>{criando=true;irPara('videos')}}))];
+}
+function semMaterial(oque){
+  const fila=dados.midias.filter(m=>m.projeto===dados.trabalho&&['na_fila','analisando'].includes(m.estado)).length;
+  return [...trocarTrabalho(),el('p',{textContent:fila?'Ainda estou assistindo '+fila+' vídeo(s) deste trabalho. Aparece aqui sozinho.':'Este trabalho ainda não tem '+oque+' em uso.'}),
+    el('p',{},el('button',{textContent:'Enviar ou escolher arquivos',className:'principal',onclick:()=>irPara('videos')}))];
+}
+window.addEventListener('beforeunload',e=>{if(enviando)e.preventDefault()});
+const mandar=(f,trabalho,conta)=>new Promise((certo,erro)=>{
+  const x=new XMLHttpRequest(),fim=comecou();x.onloadend=()=>{fim();$('envio').style.removeProperty('--envio')};x.open('POST','/api/material?'+new URLSearchParams({trabalho,nome:f.name}));x.setRequestHeader('Content-Type','application/octet-stream');
+  x.upload.onprogress=e=>{$('envio').style.setProperty('--envio',e.loaded/e.total*100+'%');$('envio').textContent=e.loaded===e.total?'Recebido. Guardando '+f.name+'…':'Enviando '+conta+': '+f.name+' · '+Math.round(e.loaded/e.total*100)+'%. Não feche esta página.'};
+  x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch{}x.status===200?certo():erro(Error(j.erro||'o servidor não respondeu.'))};
+  x.onerror=()=>erro(Error('a conexão caiu.'));x.send(f);
+});
+async function mandarTudo(lista){
+  if(enviando)return avisar('Espere o envio atual terminar.');
+  const trabalho=dados.trabalho,falhas=[];enviando=true;
+  for(const [i,f] of lista.entries()){
+    if(dados.midias.some(m=>m.projeto===trabalho&&m.nome===f.name&&m.tamanho===f.size)){falhas.push(f.name+': já estava aqui.');continue}
+    if(/\.(heic|heif)$/i.test(f.name)){falhas.push(f.name+': foto HEIC de iPhone ainda não funciona. Em Ajustes, Câmera, Formatos, escolha Mais Compatível.');continue}
+    if(f.size>(f.type.startsWith('image/')?4e7:3e9)){falhas.push(f.name+': grande demais. O limite é 3 GB por vídeo e 40 MB por foto.');continue}
+    try{await mandar(f,trabalho,(i+1)+' de '+lista.length)}catch(e){falhas.push(f.name+': '+e.message)}
+    await carregar(true);
+  }
+  enviando=false;$('envio').textContent=falhas.length?'Não entraram: '+falhas.join(' '):'';
+  avisar(falhas.length===lista.length?'Nenhum arquivo entrou.':'Arquivos guardados. Já começo a assistir.');
+}
+const areas=(qual,mudar)=>el('div',{className:'linha'},...Object.entries(dados.nichos).map(([k,n])=>{const b=el('button',{type:'button',textContent:n.nome,onclick:()=>mudar(k)});b.setAttribute('aria-pressed',k===qual);return b}));
+function novoTrabalho(){
+  const nome=el('input',{placeholder:'Exemplo: Anime no antebraço',maxLength:40,value:rascunho.nome,className:'larga'}),pode=el('input',{type:'checkbox',checked:rascunho.autorizado});
+  nome.oninput=()=>{rascunho.nome=nome.value};pode.onchange=()=>{rascunho.autorizado=pode.checked};
+  const f=el('form',{className:'cartao formulario'},el('h2',{textContent:'Novo trabalho'}),el('label',{className:'campo'},'Nome',nome),el('div',{textContent:'Qual é a área?'}),areas(rascunho.nicho,k=>{if(rascunho.nicho!==k){rascunho.nicho=k;rascunho.tema=''}desenhar()}),
+    el('div',{textContent:'O que é? Assim as frases combinam com o trabalho.'}),
+    el('div',{className:'linha'},...dados.nichos[rascunho.nicho].temas.map(t=>{const b=el('button',{type:'button',textContent:t,onclick:()=>{rascunho.tema=rascunho.tema===t?'':t;desenhar()}});b.setAttribute('aria-pressed',rascunho.tema===t);return b})),
+    el('label',{className:'confirma'},pode,'Posso usar estas imagens: quem aparece nelas concordou.'),
+    el('div',{className:'linha'},el('button',{textContent:'Criar trabalho',className:'principal'}),el('button',{type:'button',textContent:'Cancelar',onclick:()=>{criando=false;desenhar()}})));
+  f.onsubmit=async e=>{e.preventDefault();document.activeElement?.blur();
+    if(await enviar('/api/trabalho',rascunho,'Criado. Agora envie os arquivos.')){criando=false;rascunho=vazio();arte=null;projetoArte='';desenhar()}};
+  return f;
+}
+function oQueE(x){   // um toque por video: a pessoa confirma ou corrige o palpite
+  const nomes=dados.nichos[dados.trabalhos.find(t=>t.pasta===x.projeto)?.nicho||'tatuagem'].etapas,e=x.etapa;
+  const q=el('select',{className:'larga'},...(e?[]:[el('option',{value:'',textContent:'Escolha…'})]),...Object.entries(nomes).map(([k,n])=>el('option',{value:k,textContent:n})));
+  q.value=e?.grupo||'';q.setAttribute('aria-label','O que aparece neste vídeo');
+  const dizer=()=>{q.blur();return q.value&&enviar('/api/ensinar',{midia:x.id,grupo:q.value},'Aprendi: '+nomes[q.value])};
+  q.onchange=dizer;
+  return el('div',{},el('p',{className:'fraco',textContent:e?.varios?'Você disse que muda ao longo do vídeo. Mais comum:':e?.certo?'Você confirmou:':e?'Acho que é isto. Acertei?':'O que aparece neste vídeo?'}),q,...(e&&!e.certo?[el('button',{textContent:'Acertou',onclick:dizer})]:[]));
+}
+function peca(tipo,x){
+  const video=tipo==='video',capa=video?x.sugestoes.find(g=>g.tipo==='capa'):null,escolheu=video&&x.sugestoes.some(g=>['gostei','trocar'].includes(g.acao)&&g.tipo!=='video');
+  const usando=x.usar===1||(x.usar==null&&(!video||escolheu)),espera=video&&x.estado!=='pronto';
+  const estado=espera?{na_fila:'Na fila',analisando:'Assistindo agora…',erro:'Não consegui ler este vídeo'}[x.estado]:'';
+  const foto=espera||(video&&!capa)?el('div',{className:'vazio fraco',textContent:estado||'Sem imagem'}):el('img',{src:video?'/capa/'+capa.id:'/miniatura/f'+x.id,alt:x.nome,loading:'lazy'});
+  if(!usando)foto.classList.add('fora');
+  const usar=el('button',{textContent:usando?'✓ Nos Reels automáticos':'Usar nos automáticos',onclick:()=>enviar('/api/material_mudar',{tipo,id:x.id,usar:!usando},usando?'Não uso mais este':'Vou usar este')});usar.setAttribute('aria-pressed',usando);
+  const chave=chaveDaMidia(tipo,x),marca=el('button',{textContent:marcadas.includes(chave)?'✓ Marcada para editar':'Marcar para editar',onclick:()=>marcar(chave)});marca.setAttribute('aria-pressed',marcadas.includes(chave));
+  return el('div',{className:'cartao'},foto,el('p',{className:'fraco',textContent:(video?'Vídeo'+(x.duracao?' · '+s(x.duracao):''):'Foto')+' · '+x.nome}),...(x.estado==='erro'?[]:[...(espera?[]:[marca]),usar]),...(video&&x.estado==='pronto'?[oQueE(x)]:[]),
+    el('div',{className:'linha'},el('a',{href:'/original/'+tipo+'/'+x.id,download:'',textContent:'Baixar'}),el('button',{textContent:'Apagar',onclick:()=>{if(confirm('Apagar "'+x.nome+'" do servidor? Não dá para desfazer. Os Reels já montados continuam.'))enviar('/api/material_mudar',{tipo,id:x.id,apagar:true},'Apagado')}})));
+}
+function trabalhos(){
+  const t=(dados.trabalhos||[]).find(x=>x.pasta===dados.trabalho);
+  if(criando||!t)return [novoTrabalho()];
+  const videos=dados.midias.filter(m=>m.projeto===t.pasta),fotos=dados.fotos.filter(f=>f.projeto===t.pasta);
+  const arquivo=el('input',{type:'file',multiple:true,accept:'video/*,image/jpeg,image/png,image/webp,.mkv',className:'larga'});
+  arquivo.onchange=()=>{const l=[...arquivo.files];arquivo.value='';arquivo.blur();if(l.length)mandarTudo(l)};
+  const fino=el('details',{open:ajusteAberto},el('summary',{textContent:'Ajuste fino: escolher trechos e capas de cada vídeo'}));
+  if(ajusteAberto)fino.append(el('p',{className:'fraco',textContent:'Opcional. Se você não escolher nada aqui, uso os melhores trechos de cada vídeo marcado.'}),...videos.map(midia));
+  fino.ontoggle=()=>{if(fino.open!==ajusteAberto){ajusteAberto=fino.open;desenhar()}};
+  arquivo.className='invisivel';arquivo.id='do-aparelho';
+  const origem=(desenho,titulo,sub)=>[icone(desenho,19),el('span',{className:'miolo'},el('strong',{textContent:titulo}),el('small',{textContent:sub})),icone('proximo',15)];
+  const detalhes=el('details',{className:'solto',open:detalheAberto},el('summary',{},icone('ajustes'),el('span',{textContent:'Sobre "'+t.nome+'": '+dados.nichos[t.nicho].nome+(t.tema?' · '+t.tema:'')}),(()=>{const i=icone('abaixo',15);i.classList.add('vira');return i})()),
+    el('div',{className:'linha'},el('button',{textContent:'Mudar nome',onclick:()=>{const n=prompt('Novo nome do trabalho',t.nome);if(n)enviar('/api/trabalho',{pasta:t.pasta,nome:n},'Nome mudado')}}),
+      ...(videos.length||fotos.length?[]:[el('button',{textContent:'Apagar trabalho vazio',onclick:()=>enviar('/api/trabalho',{pasta:t.pasta,apagar:true},'Apagado')})])),
+    el('h3',{textContent:'Área'}),areas(t.nicho,async k=>{if(k!==t.nicho&&await enviar('/api/trabalho',{pasta:t.pasta,nicho:k},'Área mudada')){arte=null;projetoArte=''}}),
+    el('h3',{textContent:'O que é?'}),el('div',{className:'linha'},...dados.nichos[t.nicho].temas.map(x=>{const b=el('button',{textContent:x,onclick:()=>enviar('/api/trabalho',{pasta:t.pasta,tema:t.tema===x?'':x},'Guardado')});b.setAttribute('aria-pressed',t.tema===x);return b})));
+  detalhes.ontoggle=()=>{detalheAberto=detalhes.open};
+  return [...trocarTrabalho(),detalhes,el('div',{className:'cartao'},el('label',{className:'origem'},arquivo,...origem('foto','Enviar do aparelho','Fotos e vídeos. Pode escolher vários de uma vez.')),
+      el('button',{className:'origem',onclick:()=>{ondeMidia='nuvem';if(!nuvem)olharNuvem();desenhar();document.querySelector('.onde').scrollIntoView({block:'start'})}},...origem('nuvem',nuvem?.itens[0]?.nuvem||'Google Drive','Traga da sua nuvem. Eu só leio, nada lá muda.'))),
+    el('p',{className:'fraco',textContent:'Vídeo de até 3 GB, foto de até 40 MB. Só envie imagens de quem autorizou.'}),
+    escolherOnde(),...(ondeMidia==='nuvem'?telaDaNuvem(t):[...(videos.some(v=>v.estado==='pronto'&&!v.etapa?.certo)?[el('p',{textContent:'Confirme o que aparece em cada vídeo. É um toque por vídeo, e é isso que faz a história do Reel ter sentido.'})]:[]),
+    videos.length||fotos.length?el('div',{className:'material'},...videos.map(v=>peca('video',v)),...fotos.map(f=>peca('foto',f))):el('p',{className:'fraco',textContent:'Nenhum arquivo ainda. Envie acima.'}),
+    ...(videos.length&&!fotos.length?[]:fotos.length?[el('p',{className:'fraco',textContent:'As fotos entram nos Reels automáticos e na aba Artes. Bastam 2 ou 3 boas. Desligue as que não quer ver nos Reels automáticos.'})]:[]),...(videos.length?[fino]:[]),...daqui(videos,fotos)])];
+}
+function midia(m){
+  const lado=el('div');
+  lado.append(el('h2',{textContent:nomeDe(m.projeto)}),el('div',{className:'fraco',textContent:m.nome+(m.duracao?' · '+s(m.duracao):'')}));
+  if(m.estado!=='pronto'){
+    lado.append(el('p',{textContent:{na_fila:'Na fila para análise.',analisando:'Analisando agora…',erro:'Não consegui ler este vídeo: '+m.erro}[m.estado]}));
+    return el('article',{className:'midia'},el('div'),lado);
+  }
+  const video=el('video',{src:'/video/'+m.id,controls:true,preload:'metadata',playsInline:true});
+  const de=t=>m.sugestoes.filter(x=>x.tipo===t);
+  if(m.foto)lado.append(el('p',{textContent:'Curto demais para virar vídeo. Pode servir como foto.'}));
+  else lado.append(el('h3',{textContent:'Este vídeo serve para postar?'}),botoes(de('video')[0],video,[['gostei','Serve'],['descartar','Não serve']]),el('h3',{textContent:'Trechos sugeridos'}));
+  if(!m.foto&&!de('trecho').length)lado.append(el('p',{className:'fraco',textContent:'Nenhum trecho bom encontrado.'}));
+  for(const g of de('trecho')){
+    const a=g.acao==='trocar'?g.novo_inicio:g.inicio,b=g.acao==='trocar'?g.novo_fim:g.fim;
+    const ver=el('button',{textContent:'▶ '+s(a)+' até '+s(b)});ver.onclick=()=>tocar(video,a,b);
+    lado.append(el('div',{className:'item'},el('div',{className:'linha'},ver,el('span',{className:'fraco',textContent:'nota '+Math.round(g.nota)+(g.detalhe?' · '+g.detalhe:'')})),
+      botoes(g,video,[['gostei','Gostei'],['trocar','Trocar corte'],['descartar','Descartar']])));
+  }
+  lado.append(el('h3',{textContent:'Capas sugeridas'}),el('p',{className:'fraco',textContent:'Para trocar, pause o vídeo no momento que você prefere e clique em "Usar momento do vídeo".'}));
+  const capas=el('div',{className:'capas'});
+  for(const g of de('capa')){
+    const img=el('img',{src:'/capa/'+g.id,alt:'Capa em '+s(g.inicio),loading:'lazy'});img.onclick=()=>{video.pause();video.currentTime=g.inicio};
+    capas.append(el('div',{},img,g.acao==='trocar'?el('div',{className:'fraco',textContent:'Trocada por '+s(g.novo_inicio)}):'',
+      botoes(g,video,[['gostei','Gostei'],['trocar','Usar momento do vídeo'],['descartar','Descartar']])));
+  }
+  lado.append(capas);
+  const nomes={borrado:'borrado',escuro:'escuro',claro_demais:'claro demais',tremido:'tremido',curto_demais:'curto demais'};
+  if(m.ruins.length)lado.append(el('h3',{textContent:'O que o sistema deixou de fora'}),el('p',{className:'fraco',textContent:m.ruins.map(r=>s(r.inicio)+' a '+s(r.fim)+': '+nomes[r.motivo]).join(' · ')}));
+  return el('article',{className:'midia'},el('div',{},video),lado);
+}
+const MODELOS={historia:['História completa','Na ordem em que aconteceu, com calma.'],resultado_primeiro:['Melhor parte primeiro','Abre com a parte mais avançada e depois mostra o caminho.']};
+const PESOU={frase:'A frase',letra:'A letra',cor:'A cor',imagens:'As imagens',ritmo:'O ritmo',musica:'A música'};
+let recusado=null,grupoReel='',reelAtual={},esteira={grupo:'',ids:[]},cartaoReel={chave:'',no:null};
+const GRUPOS={responder:'Para responder',editados:'Editados por você',gostei:'Eu postaria',outros:'Os outros'};
+const grupoDe=g=>g.piloto&&!g.acao?'responder':g.acao==='gostei'?'gostei':g.editado_de!=null&&!g.acao?'editados':'outros';
+function naEsteira(lista){   // a fila nao se mexe sozinha: quem ja esta fica no lugar, quem chega vai para o fim
+  const l=lista.filter(g=>grupoDe(g)===grupoReel&&(grupoReel!=='responder'||g.projeto===dados.trabalho)),chave=grupoReel+'|'+dados.trabalho;
+  if(grupoReel==='responder')l.reverse();   // o mais antigo primeiro: quem chega entra no fim, mesmo depois de reabrir a pagina
+  const ids=esteira.grupo===chave?esteira.ids.filter(i=>l.some(g=>g.id===i)):[];
+  esteira={grupo:chave,ids:[...ids,...l.map(g=>g.id).filter(i=>!ids.includes(i))]};
+  return esteira.ids.map(i=>l.find(g=>g.id===i));
+}
+async function responderReel(g,acao){
+  const lugar=esteira.ids.indexOf(g.id),proximo=esteira.ids[lugar+1]??esteira.ids[lugar-1];
+  if(grupoDe(g)==='responder')reelAtual[esteira.grupo]=proximo;   // respondeu: passa para o seguinte, sem procurar
+  recusado=acao==='descartar'?g:null;
+  if(!await enviar('/api/decisao',{sugestao:g.id,acao},acao==='gostei'?'Guardei em "Eu postaria"':'Entendi. Já preparo outro.')){reelAtual[esteira.grupo]=g.id;recusado=null;desenhar()}
+}
+function oQuePesou(){   // opcional: um toque ensina muito mais que o "nao" sozinho
+  if(!recusado)return [];
+  const g=recusado,cabe=k=>k==='musica'?g.musica:k==='frase'||k==='letra'?g.texto:true;
+  return [el('div',{className:'cartao recado'},el('strong',{textContent:'O que mais pesou no que você não gostou?'}),el('p',{className:'fraco',textContent:'“'+(g.texto||g.piloto||'Reel').replace('\n',' ')+'”. Se não quiser responder, é só seguir.'}),
+    el('div',{className:'linha'},...Object.entries(PESOU).filter(([k])=>cabe(k)).map(([k,t])=>el('button',{textContent:t,onclick:async()=>{recusado=null;if(!await enviar('/api/decisao',{sugestao:g.id,acao:'descartar',motivo:k},'Anotado: '+t.toLowerCase()))recusado=g;desenhar()}})),
+      el('button',{textContent:'Não sei dizer',onclick:()=>{recusado=null;desenhar()}})))];
+}
+function cartaoDoReel(g,varios){
+  const [padrao,texto]=MODELOS[g.modelo]||[g.modelo,''],nome=g.texto||padrao,fotos=new Set(g.clipes.filter(c=>typeof c[0]==='string').map(c=>c[0])).size,videos=g.clipes.filter(c=>typeof c[0]!=='string').length;
+  const feito=[...(videos?[videos+(videos===1?' trecho de vídeo':' trechos de vídeo')]:[]),...(fotos?[fotos+(fotos===1?' foto':' fotos')]:[])].join(' e ');
+  const video=el('video',{src:(g.previa?'/previa/':'/montagem/')+g.id,controls:true,preload:'metadata',playsInline:true});
+  const musica=!g.musica?[]:[el('p',{},'Música: ',el('strong',{textContent:nomeDaMusica(g.musica)}),g.musica.tipo==='original_sound'?' (áudio em alta agora). ':'. ',
+    el('span',{className:'fraco',textContent:g.previa?'Ligue o som: os cortes seguem a batida. Quem coloca a música no post é o Instagram.':'Não consegui trazer a música para ouvir aqui agora. Tento de novo sozinho. '}),g.previa?'':linkFora(g.musica.link,'Ouvir no Instagram'))];
+  const inspirado=!g.inspirado?[]:[el('p',{className:'fraco'},'Mesmo clima de um Reel de ',linkFora(g.inspirado.link,'@'+g.inspirado.perfil),', que fez '+vezesDoNormal(g.inspirado.vezes)+'.')];
+  const ir=passo=>{const l=esteira.ids;reelAtual[esteira.grupo]=l[(l.indexOf(g.id)+passo+l.length)%l.length];desenhar()};   // a fila pode ter crescido desde que este cartao foi feito
+  const seta=(classe,sinal,passo,rotulo)=>{const b=el('button',{className:'seta '+classe,textContent:sinal,onclick:()=>ir(passo)});b.setAttribute('aria-label',rotulo);return b};
+  const quadro=el('div',{className:'quadro'},video,...(varios?[seta('volta','‹',-1,'Reel anterior'),seta('vai','›',1,'Próximo Reel')]:[]));
+  let toque=null;
+  quadro.addEventListener('touchstart',e=>{toque=e.touches[0]},{passive:true});
+  quadro.addEventListener('touchend',e=>{const f=e.changedTouches[0],x=f.clientX-toque.clientX;if(varios&&Math.abs(x)>60&&Math.abs(x)>Math.abs(f.clientY-toque.clientY)*1.5)ir(x<0?1:-1)});
+  const respostas=el('div',{className:'linha'},...[['gostei','Eu postaria'],...(g.piloto?[['outro','Me mostra outro'],['descartar','Não gostei']]:[['descartar','Não postaria']])].map(([acao,t])=>{
+    const b=el('button',{textContent:t,onclick:()=>responderReel(g,acao)});b.setAttribute('aria-pressed',g.acao===acao);return b}),el('button',{textContent:'Editar',onclick:()=>abrirEditor({id:g.id})}));
+  return el('article',{className:'cartao um-reel'},quadro,el('div',{},el('h2',{textContent:nome}),
+    el('p',{className:'fraco',textContent:nomeDe(g.projeto)+' · '+s(g.fim)+' · '+feito+'. '+(g.musica?'':g.vol_original||g.trilha?'Com som. ':'Sem som. ')+(g.legendas?.length?'Com legenda. ':'')+(g.formato?'':texto)}),
+    g.porque?el('p',{textContent:g.piloto+': '+g.porque}):'',...musica,...inspirado,respostas,
+    el('p',{},el('a',{href:'/montagem/'+g.id,download:'reel_'+g.id+'.mp4',textContent:g.musica?'Baixar vídeo (sem a música)':'Baixar vídeo'})),...postar(g)));
+}
+function reels(sozinho){
+  const todas=dados.montagens||[],lista=todas.filter(g=>g.tipo==='montagem'),quantos=t=>todas.filter(g=>g.tipo===t).length;
+  const recado=[],fase=dados.piloto?.[dados.trabalho],conta=k=>lista.filter(g=>grupoDe(g)===k&&(k!=='responder'||g.projeto===dados.trabalho)).length;
+  const frase={assistindo:'Estou assistindo os vídeos de "'+nomeDe(dados.trabalho)+'". Os Reels aparecem aqui sozinhos.',olhando:'Estou vendo o que aparece em cada vídeo de "'+nomeDe(dados.trabalho)+'". Os Reels aparecem aqui sozinhos.',
+    montando:'Montando mais um Reel. Ele entra no fim da fila, sem mudar o que está na tela.',acabou:'Já mostrei todas as ideias que tenho para este material. Envie vídeos ou fotos novos, ou marque alguns na aba Mídia e monte o seu.'}[fase];
+  if(frase)recado.push(el('p',{role:'status',textContent:frase}));
+  if(quantos('pedido'))recado.push(el('p',{textContent:'Montando '+quantos('pedido')+' Reel(s) agora. Aparece aqui sozinho.'}));
+  if(quantos('falhou'))recado.push(el('p',{textContent:quantos('falhou')+' pedido(s) falharam. Avise o Claude.'}));
+  const vem=['assistindo','olhando','montando'].includes(fase)||quantos('pedido')?[vagaDoReel()]:[];
+  if(!lista.length&&recado.length)return [...recado,...vem];
+  if(!lista.length)return [el('p',{textContent:'Nenhum Reel ainda. Envie vídeos ou fotos na aba Mídia.'})];
+  if(!grupoReel)grupoReel=conta('responder')||vem.length&&!quantos('pedido')?'responder':conta('gostei')?'gostei':'outros';
+  const abas=el('div',{className:'linha'},...Object.entries(GRUPOS).map(([k,t])=>{const b=el('button',{textContent:t+' ('+conta(k)+')',onclick:()=>{grupoReel=k;desenhar()}});b.setAttribute('aria-pressed',k===grupoReel);return b}));
+  const fila=naEsteira(lista),lugar=Math.max(0,fila.findIndex(g=>g.id===reelAtual[esteira.grupo])),g=fila[lugar];
+  if(!g){const aqui=grupoReel==='responder'||grupoReel==='editados'&&quantos('pedido')?vem:[];return [abas,...oQuePesou(),...(aqui.length&&frase?recado.slice(1):recado),...(aqui.length?aqui:[el('p',{className:'fraco',textContent:grupoReel==='responder'?'Nada esperando a sua resposta agora.':'Nenhum Reel aqui ainda.'})])]}
+  reelAtual[esteira.grupo]=g.id;
+  const posicao=el('p',{className:'fraco',textContent:(lugar+1)+' de '+fila.length+(fila.length>1?' · use as setas ou deslize para o lado':'')});
+  const alvo=dados.instagram?.licoes?.alvo,explica=grupoReel==='responder'?[el('p',{className:'fraco',textContent:'Eu monto, você só responde. Cada resposta me ensina o seu gosto.'+(alvo?' Miro em '+Math.round(alvo)+' segundos, a duração comum entre os perfis que você admira.':'')+' Nada é publicado sem você confirmar.'})]:[];
+  // atualizacao automatica: se este Reel nao mudou, o video fica exatamente onde estava
+  const chave=JSON.stringify([g,fila.length>1,dados.instagram?.publicacoes?.[g.id],dados.tiktok]);
+  if(!sozinho||cartaoReel.chave!==chave||!cartaoReel.no)cartaoReel={chave,no:cartaoDoReel(g,fila.length>1)};
+  return [abas,...oQuePesou(),...recado,posicao,cartaoReel.no,...explica];
+}
+// ---------- navegacao: quatro areas; a primeira tela de cada uma leva as outras ----------
+const AREAS={
+  inicio:['Início','casa',['inicio']],
+  conteudo:['Conteúdo','grade',['biblioteca','videos','reels','artes','agenda']],
+  metricas:['Métricas','grafico',['resultados','comentarios','alta']],
+  conta:['Conta','pessoa',['canais','perfil','marca','refs']]};
+const TELAS={   // titulo grande, texto da barra de cima, linha pequena acima do titulo, frase
+  inicio:['Início','ESPAÇO DE TRABALHO','VISÃO GERAL','Seu conteúdo e seus próximos passos.'],
+  biblioteca:['Conteúdo','ESTÚDIO DE CONTEÚDO','BIBLIOTECA','Encontre rascunhos, agendados e publicados.'],
+  resultados:['Métricas','DESEMPENHO','VISÃO ANALÍTICA','Acompanhe os resultados do seu conteúdo.'],
+  canais:['Conta','PREFERÊNCIAS','ESPAÇO DE TRABALHO','Gerencie seu perfil e as redes conectadas.'],
+  videos:['Adicionar mídia','Mídia','ORIGEM','Escolha de onde trazer fotos e vídeos. Depois marque e mande para a edição.'],
+  reels:['Reels prontos','Reels','ESCOLHA','Eu monto, você escolhe e edita o que quiser. Os que você postaria seguem para publicar.'],
+  editor:['','Editar vídeo','',''],
+  artes:['','Editar foto','',''],
+  agenda:['Agenda','Agenda','PLANEJAMENTO','Ideias e posts, cada um no seu dia.'],
+  publicar:['Nova publicação','Publicar','REVISÃO FINAL','Revise o conteúdo e escolha quando publicar.'],
+  comentarios:['Comentários','Comentários','CONVERSAS','Quem falou com você e ainda está sem resposta.'],
+  alta:['Em alta','Em alta','TENDÊNCIAS','O que está funcionando agora na sua área.'],
+  perfil:['Perfil do Instagram','Perfil','PRIMEIRA IMPRESSÃO','Nome, bio e primeiras fotos.'],
+  marca:['Identidade visual','Identidade','SUA MARCA','Cores, letras e elementos da sua marca.'],
+  refs:['Meu gosto','Meu gosto','REFERÊNCIAS','O que você curte e quem você admira.']};
+const semAba=a=>a==='publicar'||a==='editor',areaDe=a=>semAba(a)?'conteudo':Object.keys(AREAS).find(k=>AREAS[k][2].includes(a));
+const ultimaTela={};   // cada area reabre onde a pessoa parou
+function irPara(a,historico=true){
+  if(!TELAS[a])a='inicio';
+  if(historico&&a!==aba)history.pushState(null,'','#'+a);
+  aba=a;if(!semAba(a))ultimaTela[areaDe(a)]=a;
+  if(dados)desenhar();
+  scrollTo(0,0);
+}
+function icone(nome,tam=17){
+  const i=el('span',{className:'ic'});i.style.cssText='--d:url(/visual/'+nome+'.svg);width:'+tam+'px;height:'+tam+'px';i.setAttribute('aria-hidden','true');return i;
+}
+function tituloDaTela(){
+  if(aba!=='publicar')return TELAS[aba];
+  const g=(dados.montagens||[]).find(x=>x.id===publicando),p=dados.instagram?.publicacoes?.[publicando];
+  if(g&&foiPublicado(g))return ['Publicado!','Publicar','PUBLICAÇÃO CONCLUÍDA',p?.estado==='publicado'?'Seu conteúdo foi enviado ao Instagram.':'Este Reel já está marcado como publicado.'];
+  if(p&&!['enviando','publicando'].includes(p.estado))return [p.estado==='incerto'?'Não sei se o post saiu':'Não foi possível publicar','Publicar','PUBLICAÇÃO INTERROMPIDA','O Instagram não confirmou o envio.'];
+  return TELAS.publicar;
+}
+function desenharTopo(){
+  const area=areaDe(aba),[titulo,barra,sobre,frase]=tituloDaTela(),telas=AREAS[area][2],raiz=!semAba(aba)&&aba===telas[0];
+  const edita=aba==='editor'||aba==='artes',passado=()=>aba==='artes'?passadoArte:ed?.passado||[];document.body.classList.toggle('so-acao',semAba(aba)||edita);
+  $('areas').replaceChildren(...Object.entries(AREAS).map(([k,[nome,desenho,t]])=>{
+    const b=el('button',{onclick:()=>irPara(k===area?t[0]:ultimaTela[k]||t[0])},el('span',{className:'aba'},icone(desenho)),nome);if(k===area)b.setAttribute('aria-current','page');return b}));
+  const redondo=(desenho,rotulo,f,classe='')=>{const b=el('button',{className:classe,onclick:f},icone(desenho,desenho==='voltar'?18:17));b.setAttribute('aria-label',rotulo);return b};
+  const volta=redondo('voltar','Voltar',()=>irPara(semAba(aba)?ultimaTela.conteudo||'biblioteca':telas[0]));
+  const lado=raiz?redondo('pessoa','Sua conta',()=>irPara('canais'),'bege eu'):edita?redondo('desfazer','Desfazer',()=>passado().length&&(aba==='artes'?desfazerArte():desfazer()),'bege'):null;
+  if(edita){lado.id='desfazer-ed';lado.disabled=!passado().length}
+  $('topo').replaceChildren(el('div',{className:'barra'+(raiz?'':' dentro')},...(raiz?[]:[volta]),el('strong',{textContent:barra}),...(lado?[lado]:[])),
+    ...(titulo?[el('p',{className:'sobre',textContent:sobre}),el('h2',{className:'titulo',textContent:titulo}),el('p',{className:'frase',textContent:frase})]:[]));
+}
+// pecas que se repetem nas telas
+const tituloDe=(texto,lado='')=>el('div',{className:'secao'},el('h2',{textContent:texto}),typeof lado==='string'?el('span',{textContent:lado}):lado);
+const ligacao=(texto,f)=>el('button',{className:'ligacao',textContent:texto,onclick:f});
+const atalho=(desenho,titulo,f,sub='',selo='')=>el('button',{className:'item-lista atalho',onclick:f},icone(desenho),el('span',{className:'miolo'},el('strong',{textContent:titulo}),...(sub?[el('small',{textContent:sub})]:[])),...(selo?[el('span',{className:'selo',textContent:selo})]:[]),icone('proximo',15));
+const ferramenta=(desenho,texto,f,quantos=0)=>el('button',{onclick:f},icone(desenho,18),el('span',{textContent:texto}),...(quantos?[el('span',{className:'conta-novo',textContent:quantos})]:[]));
+const quadroVazio=(desenho,titulo,texto,botao,f,sinal='seta')=>el('div',{className:'cartao quadro-vazio'},el('span',{className:'sem-foto'},icone(desenho,20)),el('h2',{textContent:titulo}),el('p',{textContent:texto}),...(botao?[el('button',{className:'principal larga',onclick:f},...(sinal==='mais'?[icone('mais',16),botao]:[botao,icone(sinal,16)]))]:[]));
+const acaoFixa=(texto,f)=>el('div',{className:'acao'},el('button',{className:'principal larga',onclick:f},texto,icone('seta',16)));
+const curto=v=>v==null?'sem dado':v.toLocaleString('pt-BR',{notation:'compact',maximumFractionDigits:1});
+const hojeTexto=()=>{const n=new Date();return [n.getFullYear(),String(n.getMonth()+1).padStart(2,'0'),String(n.getDate()).padStart(2,'0')].join('-')};
+const paraResponder=()=>(dados.montagens||[]).filter(g=>g.tipo==='montagem'&&grupoDe(g)==='responder'&&g.projeto===dados.trabalho);
+const cartaoDo=g=>(dados.agenda?.cartoes||[]).find(c=>c.montagem===g.id);
+const foiPublicado=g=>dados.instagram?.publicacoes?.[g.id]?.estado==='publicado'||cartaoDo(g)?.etapa==='publicado';
+const linhaUnica=t=>String(t||'').replace(/\s+/g,' ').trim();
+const plural=(n,um,varios)=>n+' '+(n===1?um:varios);
+
+// ---------- biblioteca ----------
+let filtro='todos',mostrarTudo=false;
+const SITUACOES={rascunho:'Rascunho',agendado:'Agendado',publicado:'Publicado'};
+function imagemDo(g){   // a capa do primeiro trecho; assim a lista nao carrega um video por linha
+  const m=g.clipes?.[0]?.[0];
+  if(typeof m==='string')return '/miniatura/'+m;
+  const capa=dados.midias.find(x=>x.id===m)?.sugestoes.find(x=>x.tipo==='capa');
+  return capa?'/capa/'+capa.id:'';
+}
+function itensDaBiblioteca(){
+  const itens=[],situacao=c=>c.etapa==='publicado'?'publicado':c.data?'agendado':'rascunho';
+  for(const g of dados.montagens||[]){
+    const c=cartaoDo(g);
+    if(g.tipo!=='montagem'||(!c&&(g.acao==='descartar'||(g.piloto&&!g.acao))))continue;   // sem resposta fica em Reels
+    itens.push({ordem:c?.data||'',nome:linhaUnica(g.texto)||c?.titulo||'Reel sem texto',tipo:'Reel · '+nomeDe(g.projeto),imagem:imagemDo(g),data:c?.data,situacao:foiPublicado(g)?'publicado':c?situacao(c):'rascunho',abrir:()=>abrirPublicar(g.id)});
+  }
+  for(const c of dados.agenda?.cartoes||[])if(c.arte)itens.push({ordem:c.data,nome:c.titulo,tipo:'Arte',imagem:'/arte/'+c.arte+'/0.jpg',data:c.data,situacao:situacao(c),abrir:()=>{abertos.add(c.id);irPara('agenda')}});
+  for(const p of dados.instagram?.posts||[])if(!p.montagem)itens.push({ordem:p.publicado,nome:linhaUnica(p.legenda)||'Post sem legenda',tipo:'Post do Instagram',data:p.publicado.slice(0,10),situacao:'publicado',link:p.link});
+  return itens;
+}
+function linhaDeItem(i){
+  const partes=[i.imagem?el('img',{src:i.imagem,alt:'',loading:'lazy'}):el('span',{className:'sem-foto'},icone(i.tipo.startsWith('Arte')?'grade':'filme',19)),el('span',{className:'miolo'},el('strong',{textContent:i.nome}),el('small',{textContent:i.tipo+(i.data?' · '+dia(i.data):'')})),i.seta?icone('proximo',14):el('span',{className:'selo',textContent:SITUACOES[i.situacao]})];
+  return i.abrir?el('button',{className:'item-lista',onclick:i.abrir},...partes):el('a',{className:'item-lista',href:i.link||'#canais',target:'_blank',rel:'noopener noreferrer'},...partes);
+}
+function biblioteca(){
+  const todos=itensDaBiblioteca(),lista=todos.filter(i=>filtro==='todos'||i.situacao===filtro),n=paraResponder().length,visiveis=mostrarTudo?lista:lista.slice(0,12);
+  const ficha=(k,t)=>{const b=el('button',{textContent:t,onclick:()=>{filtro=k;mostrarTudo=false;desenhar()}});b.setAttribute('aria-pressed',filtro===k);return b};
+  const vazio={todos:['Nada aqui ainda','Os Reels que você marcar como "Eu postaria" e as artes salvas aparecem aqui.'],rascunho:['Nenhum rascunho ainda','Os Reels que você marcar como "Eu postaria" e as artes salvas aparecem aqui.'],agendado:['Nada agendado','Ao publicar, escolha "Agendar" e o post aparece aqui.'],publicado:['Nada publicado ainda','Os posts publicados aparecem aqui.']}[filtro];
+  return [el('div',{className:'criar-dois'},el('button',{onclick:()=>irPara('artes')},icone('foto',20),'Nova foto'),el('button',{onclick:()=>irPara('videos')},icone('filme',20),'Novo vídeo')),
+    el('div',{className:'ferramentas'},ferramenta('nuvem','Mídia',()=>irPara('videos')),ferramenta('tocar','Reels',()=>{if(n)grupoReel='responder';irPara('reels')},n),ferramenta('grade','Artes',()=>irPara('artes')),ferramenta('relogio','Agenda',()=>irPara('agenda'))),
+    el('div',{className:'filtros'},ficha('todos','Todos'),ficha('rascunho','Rascunhos'),ficha('agendado','Agendados'),ficha('publicado','Publicados')),
+    ...(lista.length?[tituloDe('Recentes',plural(lista.length,'item','itens')),el('div',{className:'lista'},...visiveis.map(linhaDeItem))]:[quadroVazio('foto',...vazio,'Criar conteúdo',()=>irPara('videos'),'mais')]),
+    ...(lista.length>visiveis.length?[el('button',{textContent:'Mostrar todos ('+lista.length+')',onclick:()=>{mostrarTudo=true;desenhar()}})]:[])];
+}
+
+// ---------- inicio ----------
+function passos(){   // do mais urgente para o que pode esperar
+  const c=dados.agenda?.cartoes||[],hoje=hojeTexto(),l=[],por=(n,desenho,titulo,texto,f)=>n&&l.push({desenho,titulo,texto,f});
+  const videos=dados.midias.filter(m=>m.projeto===dados.trabalho),fotos=dados.fotos.filter(f=>f.projeto===dados.trabalho),nome=nomeDe(dados.trabalho);
+  const atrasados=c.filter(x=>x.data&&x.data<hoje&&x.etapa!=='publicado').length,falas=(dados.instagram?.comentarios||[]).length,novos=paraResponder().length;
+  const prontos=c.filter(x=>x.etapa==='pronto'&&!x.data&&(x.montagem||x.arte)).length,duvidas=videos.filter(v=>v.estado==='pronto'&&!v.etapa?.certo).length;
+  por(!videos.length&&!fotos.length,'mais','Envie o material','"'+(nome||'Seu trabalho')+'" ainda não tem vídeos nem fotos. É daqui que sai todo o resto.',()=>irPara('videos'));
+  por(atrasados,'relogio',plural(atrasados,'post passou do dia','posts passaram do dia'),'Publique, mude o dia ou apague da agenda.',()=>irPara('agenda'));
+  por(falas,'texto',plural(falas,'comentário sem resposta','comentários sem resposta'),'Já deixei sugestões. Você escolhe e envia.',()=>irPara('comentarios'));
+  por(novos,'filme',plural(novos,'Reel pronto','Reels prontos')+' para você ver','De "'+nome+'". Diga quais você postaria.',()=>{grupoReel='responder';irPara('reels')});
+  por(prontos,'certo',plural(prontos,'post pronto sem dia','posts prontos sem dia'),'Publique agora ou marque um dia.',()=>{filtro='rascunho';irPara('biblioteca')});
+  por(duvidas,'foto','Confirme o que aparece em '+plural(duvidas,'vídeo','vídeos'),'É um toque por vídeo e melhora a história dos próximos Reels.',()=>irPara('videos'));
+  return l;
+}
+function inicio(){
+  const l=passos(),hoje=hojeTexto(),proximo=(dados.agenda?.cartoes||[]).find(c=>c.data>=hoje&&c.etapa!=='publicado'),r=somar(postsDoPeriodo(7,'todos'));
+  const reel=proximo&&(dados.montagens||[]).find(g=>g.id===proximo.montagem);
+  return [el('section',{className:'heroi'},el('small',{textContent:'ESTÚDIO DE CONTEÚDO'}),el('h2',{textContent:'O que vamos criar?'}),el('p',{textContent:'Comece com uma foto ou um vídeo.'}),el('button',{onclick:()=>irPara('videos')},icone('mais',16),'Criar conteúdo')),
+    ...(l.length?[tituloDe('Próximos passos',l.length>1?'Comece pelo primeiro':''),el('div',{className:'lista junta'},...l.map(p=>el('button',{className:'item-lista',onclick:p.f},el('span',{className:'sem-foto'},icone(p.desenho,19)),el('span',{className:'miolo'},el('strong',{textContent:p.titulo}),el('small',{textContent:p.texto})),icone('proximo',14))))]:[]),
+    tituloDe('Próximo da fila',proximo?(proximo.data===hoje?'Hoje':dia(proximo.data)):''),
+    proximo?linhaDeItem({nome:proximo.titulo,tipo:(reel?'Reel':proximo.arte?'Arte':'Ideia')+(proximo.redes?.length?' · '+proximo.redes.map(x=>dados.agenda.redes[x]).join(', '):''),imagem:reel?imagemDo(reel):proximo.arte?'/arte/'+proximo.arte+'/0.jpg':'',situacao:'agendado',abrir:reel?()=>abrirPublicar(reel.id):()=>{abertos.add(proximo.id);irPara('agenda')}}):atalho('relogio','Nenhum post com dia marcado',()=>irPara('agenda'),'Abra a agenda para planejar a semana.'),
+    tituloDe('Últimos 7 dias',ligacao('Ver métricas ›',()=>irPara('resultados'))),
+    el('div',{className:'numeros'},...caixasDeNumero(r).slice(0,2)),...(r.posts?[]:[el('p',{className:'fraco',textContent:'Nenhum post publicado nesta semana.'})]),
+    tituloDe('Do arquivo ao resultado'),
+    el('div',{className:'ferramentas'},...[['nuvem','Mídia','videos'],['tocar','Escolher','reels'],['cortar','Editar','editor'],['seta','Publicar','biblioteca'],['grafico','Resultado','resultados']].map(([d,t,a])=>ferramenta(d,t,()=>irPara(a))))];
+}
+
+// ---------- metricas: resumo ----------
+let periodo=30,canal='todos';
+function postsDoPeriodo(dias,qual,antes=0){   // antes=1: o periodo do mesmo tamanho que veio antes deste
+  const l=[...(dados.instagram?.posts||[]).map(p=>({...p,canal:'instagram'})),...(dados.tiktok?.posts||[]).map(p=>({...p,canal:'tiktok'}))];
+  const idade=p=>(Date.now()-new Date(p.publicado))/864e5;
+  return l.filter(p=>(qual==='todos'||p.canal===qual)&&(!dias||(idade(p)<dias*(antes+1)&&idade(p)>=dias*antes)));
+}
+const interacoes=p=>['likes','comments','saved','shares'].reduce((t,k)=>t+(p.numeros[k]||0),0);
+const somaDe=(l,k)=>l.some(p=>p.numeros[k]!=null)?l.reduce((t,p)=>t+(p.numeros[k]||0),0):null;
+const somar=l=>({posts:l.length,alcance:l.length?somaDe(l,'reach'):0,vistas:l.length?somaDe(l,'views'):0,interacoes:l.reduce((t,p)=>t+interacoes(p),0)});
+const caixasDeNumero=(r,antes)=>[['Alcance','alcance'],['Interações','interacoes'],['Visualizações','vistas'],['Posts','posts']].map(([t,k])=>{
+  const m=antes?.[k]&&r[k]!=null?Math.round((r[k]/antes[k]-1)*100):null;
+  return el('span',{className:'numero',title:r[k]==null?'':r[k].toLocaleString('pt-BR')},el('small',{textContent:t}),el('strong',{textContent:curto(r[k])}),...(m==null?[]:[el('span',{className:'selo',textContent:(m>0?'+':'')+m+'% vs. anterior'})]))});
+function graficoPorDia(l,dias){   // cada post conta no dia em que saiu
+  const qual=l.some(p=>p.numeros.reach)?['reach','Alcance']:['views','Visualizações'],inicio=new Date();inicio.setHours(0,0,0,0);
+  const casas=Array.from({length:dias},(_,i)=>{const d=new Date(inicio);d.setDate(d.getDate()-dias+1+i);return {d,v:0}}),chave=d=>d.toDateString(),por=new Map(casas.map(c=>[chave(c.d),c]));
+  for(const p of l){const c=por.get(chave(new Date(p.publicado)));if(c)c.v+=p.numeros[qual[0]]||0}
+  const maior=Math.max(...casas.map(c=>c.v));if(!maior)return [];
+  const ponto=(c,i)=>[2+i*316/(dias-1),98-c.v/maior*86],pontos=casas.map(ponto),ns='http://www.w3.org/2000/svg',v=document.createElementNS(ns,'svg');
+  const riscar=(tag,q)=>{const e=document.createElementNS(ns,tag);for(const k in q)e.setAttribute(k,q[k]);v.append(e)},caminho=pontos.map(p=>p.map(n=>n.toFixed(1)).join(' ')).join('L');
+  v.setAttribute('viewBox','0 0 322 108');v.setAttribute('role','img');v.setAttribute('aria-label',qual[1]+' por dia: '+casas.filter(c=>c.v).map(c=>c.d.toLocaleDateString('pt-BR')+', '+c.v.toLocaleString('pt-BR')).join('; '));
+  for(const y of [8,38,68,98])riscar('path',{d:'M0 '+y+'H322',stroke:'var(--linha)'});
+  riscar('path',{d:'M2 98L'+caminho+'L318 98Z',fill:'var(--bege)'});riscar('path',{d:'M'+caminho,fill:'none',stroke:'var(--texto)','stroke-width':2.5,'stroke-linejoin':'round'});
+  const fim=pontos.at(-1);riscar('circle',{cx:fim[0],cy:fim[1],r:3,fill:'var(--texto)'});
+  const curta=d=>d.toLocaleDateString('pt-BR',{day:'numeric',month:'short'}).replace('.','').replace(' de ',' '),salto=(dias-1)/6;
+  return [el('div',{className:'cartao grafico'},tituloDe(qual[1]+' por dia',curta(casas[0].d)+' a '+curta(casas.at(-1).d)),v,el('div',{className:'dias'},...[0,1,2,3,4,5,6].map(i=>el('span',{textContent:casas[Math.round(i*salto)].d.getDate()}))),
+    el('p',{className:'fraco',textContent:'Maior dia: '+maior.toLocaleString('pt-BR')+'. Cada post conta no dia em que saiu.'}))];
+}
+function resumoDeMetricas(){
+  const ig=dados.instagram?.ligado,tk=dados.tiktok?.ligado,falas=(dados.instagram?.comentarios||[]).length;
+  const outras=[tituloDe('Mais sobre seu público'),el('div',{className:'lista junta'},atalho('texto','Comentários',()=>irPara('comentarios'),'Quem falou com você e está sem resposta.',falas?String(falas):''),atalho('grafico','Em alta',()=>irPara('alta'),'O que está funcionando agora na sua área.'))];
+  if(!ig&&!tk)return [quadroVazio('grafico','Nenhum canal conectado','Conecte uma conta para acompanhar alcance e interações.','Conectar conta',()=>{conectarAberto=true;irPara('canais')}),el('p',{className:'fraco',textContent:'As métricas aparecem aqui quando o canal estiver conectado.'}),...outras];
+  const l=postsDoPeriodo(periodo,canal),melhor=[...l].sort((a,b)=>(b.numeros.views||0)-(a.numeros.views||0))[0];
+  const antes=periodo?postsDoPeriodo(periodo,canal,1):[],todos=dados.instagram?.posts||[],cortado=todos.length>=30&&todos.every(p=>Date.now()-new Date(p.publicado)<periodo*2*864e5);   // so guardo os 30 ultimos: sem o periodo inteiro nao comparo
+  const pilula=(rotulo,opcoes,valor,f,forte)=>{const q=el('select',{},...opcoes.map(([v,t])=>el('option',{value:v,textContent:t})));q.value=valor;q.setAttribute('aria-label',rotulo);q.onchange=()=>{f(q.value);q.blur();desenhar()};return el('span',{className:'pilula'+(forte?' forte':'')},q,icone('abaixo',12))};
+  return [el('div',{className:'linha'},pilula('Período',[[7,'Últimos 7 dias'],[30,'Últimos 30 dias'],[0,'Desde o início']],periodo,v=>{periodo=+v},true),...(ig&&tk?[pilula('Canal',[['todos','Todos os canais'],['instagram','Instagram'],['tiktok','TikTok']],canal,v=>{canal=v})]:[])),
+    ...(l.length?[el('div',{className:'numeros'},...caixasDeNumero(somar(l),antes.length&&!cortado?somar(antes):null)),el('p',{className:'fraco',textContent:'Total até agora dos posts publicados neste período.'}),...(periodo?graficoPorDia(l,periodo):[]),
+        ...(melhor.numeros.views?[tituloDe('Melhor publicação','Por visualizações'),linhaDeItem({nome:linhaUnica(melhor.legenda)||'Post sem legenda',tipo:melhor.numeros.views.toLocaleString('pt-BR')+' visualizações',situacao:'publicado',link:melhor.link,seta:true})]:[])]
+      :[quadroVazio('grafico','Ainda sem dados','Nenhum post publicado neste período. Os números aparecem depois que a rede os libera.','Abrir conteúdo',()=>irPara('biblioteca'))]),...outras];
+}
+
+// ---------- conta ----------
+let conectarAberto=false;
+function vestirApp(){$('veste').media=localStorage.getItem('cores')==='marca'?'all':'not all'}
+function canais(){
+  const ig=dados.instagram,c=ig?.conta,t=dados.tiktok,yt=dados.alta?.ligado,abrir=()=>{conectarAberto=true;desenhar();document.querySelector('.conectar').scrollIntoView({block:'nearest'})};
+  const rede=(desenho,nome,sub,ligado,erro)=>el('div',{className:'rede'},icone(desenho,19),el('span',{className:'miolo'},el('strong',{textContent:nome}),el('small',{textContent:erro||sub})),ligado?el('span',{className:'selo',textContent:'Conectado'}):ligacao('Conectar',abrir));
+  const conectar=el('details',{className:'conectar',open:conectarAberto},el('summary',{},icone('mais',16),'Conectar nova conta'),
+    el('h2',{textContent:'Instagram'}),el('p',{textContent:ig?.ligado?(c?'Conectado: @'+c.username+' · '+numeroBr(c.followers_count)+' seguidores':'Conectado. Buscando sua conta…'):'Ainda não está ligado. No computador, abra LIGAR_INSTAGRAM.cmd na pasta do projeto.'}),
+    ...tiktok(),el('h2',{textContent:'YouTube'}),el('p',{textContent:yt?'Ligado. Uso só para ler o que está em alta.':'Ainda não está ligado. No computador, abra LIGAR_YOUTUBE.cmd na pasta do projeto.'}));
+  conectar.ontoggle=()=>{conectarAberto=conectar.open};
+  const cor=localStorage.getItem('cores')==='marca',fichaCor=(k,nome)=>{const b=el('button',{textContent:nome,onclick:()=>{localStorage.setItem('cores',k);vestirApp();desenhar()}});b.setAttribute('aria-pressed',cor===(k==='marca'));return b};
+  const solto=(desenho,nome,...dentro)=>el('details',{className:'solto'},el('summary',{},icone(desenho),el('span',{textContent:nome}),(()=>{const i=icone('abaixo',15);i.classList.add('vira');return i})()),...dentro);
+  return [el('button',{className:'item-lista eu-cartao',onclick:()=>irPara('perfil')},el('span',{className:'sem-foto'},icone('pessoa',20)),el('span',{className:'miolo'},el('strong',{textContent:dados.perfil?.nome||dados.casa_nome||'Seu perfil'}),el('small',{textContent:c?'@'+c.username:'Nome, bio e primeiras fotos'})),icone('proximo',16)),
+    tituloDe('Canais sociais'),
+    el('div',{className:'cartao'},rede('foto',c?'@'+c.username:'Instagram',c?'Instagram · '+numeroBr(c.followers_count)+' seguidores':ig?.ligado?'Buscando sua conta…':'Ainda não conectado',ig?.ligado,ig?.erro),
+      ...(t?[rede('musica',t.conta?.display_name||'TikTok',t.ligado?'TikTok':t.chaves?'Falta entrar com a sua conta':'Ainda não conectado',t.ligado,t.erro)]:[]),rede('tocar','YouTube','Só para ler o que está em alta',yt),conectar),
+    tituloDe('Preferências'),
+    el('div',{className:'lista junta'},atalho('ajustes','Identidade visual',()=>irPara('marca')),atalho('certo','Meu gosto e referências',()=>irPara('refs')),
+      solto('foto','Cores do aplicativo',el('div',{className:'linha'},fichaCor('claro','Claro'),fichaCor('marca','As da minha marca')),el('p',{className:'fraco',style:'margin-top:10px',textContent:'Vale só para este aparelho. As da sua marca vêm de Identidade visual.'})),
+      solto('cadeado','Privacidade e segurança',el('ul',{},...['Suas fotos, seus vídeos e suas respostas ficam no seu servidor.','Nada é publicado nem respondido sem você confirmar.','Da nuvem eu só leio: nada lá é apagado nem mudado.','Só envio algo para fora quando você manda: ao publicar, responder ou mandar um rascunho.'].map(x=>el('li',{textContent:x}))),...(dados.pausados.length?[el('p',{className:'fraco',textContent:'Pausados até confirmar o consentimento: '+dados.pausados.join(', ')})]:[])))];
+}
+
+// ---------- publicar ----------
+let postando=null,publicando=null,videoPub={id:null,no:null},previaAberta=false;
+function abrirPublicar(id){if(id!==publicando)previaAberta=false;publicando=id;irPara('publicar')}
+function postar(g){   // no cartao do Reel: so a situacao e a porta para a tela de publicar
+  const p=dados.instagram?.publicacoes?.[g.id];
+  return [...(p&&p.estado!=='publicado'?[el('p',{textContent:['enviando','publicando'].includes(p.estado)?'Enviando para o Instagram…':p.erro})]:[]),
+    el('p',{},el('button',{className:'principal',onclick:()=>abrirPublicar(g.id)},foiPublicado(g)?'Ver a publicação':'Continuar para publicar',icone('seta',16)))];
+}
+function publicar(){
+  const novo=(dados.montagens||[]).find(x=>x.id===publicando),g=novo?.tipo==='montagem'?novo:null;
+  if(novo?.tipo==='pedido')return [quadroVazio('filme','Montando o seu Reel','Fica pronto em cerca de 1 minuto. Esta tela muda sozinha quando terminar.')];
+  if(novo?.tipo==='falhou')return [quadroVazio('filme','Não consegui montar este Reel','A sua edição original continua guardada em Reels.','Voltar aos Reels',()=>irPara('reels'))];
+  if(!g)return [quadroVazio('filme','Escolha um Reel','Escolha primeiro qual Reel você quer publicar.','Abrir conteúdo',()=>irPara('biblioteca'))];
+  if(videoPub.id!==g.id)videoPub={id:g.id,no:el('video',{src:(g.previa?'/previa/':'/montagem/')+g.id,controls:true,preload:'metadata',playsInline:true})};
+  const ig=dados.instagram,conta=ig?.ligado&&ig.conta?'@'+ig.conta.username:'',c=cartaoDo(g),p=ig?.publicacoes?.[g.id],foto=imagemDo(g),vira=icone('abaixo',16);vira.classList.add('vira');
+  const previa=el('details',{className:'previa',open:previaAberta},el('summary',{className:'item-lista'},foto?el('img',{src:foto,alt:''}):el('span',{className:'sem-foto'},icone('filme',19)),el('span',{className:'miolo'},el('strong',{textContent:linhaUnica(g.texto)||'Reel sem texto'}),el('small',{textContent:'Reel · Proporção 9:16 · '+s(g.fim)+' · '+nomeDe(g.projeto)})),vira),
+    el('div',{className:'dentro'},el('div',{className:'quadro'},videoPub.no),el('div',{className:'linha'},...(foiPublicado(g)?[]:[el('button',{textContent:'Editar este Reel',onclick:()=>abrirEditor({id:g.id})})]),el('a',{href:'/montagem/'+g.id,download:'reel_'+g.id+'.mp4',textContent:g.musica?'Baixar vídeo (sem a música)':'Baixar vídeo'}))));
+  previa.ontoggle=()=>{previaAberta=previa.open;if(!previa.open)videoPub.no.pause()};
+  const tk=rascunhoTikTok(g),noTikTok=tk.length?[tituloDe('TikTok'),...tk]:[];
+  if(['enviando','publicando'].includes(p?.estado))return [previa,el('div',{role:'status',className:'enviando'},girando('grande'),quadroVazio('relogio','Enviando para '+conta,'Leva de 1 a 5 minutos. Pode sair desta tela.'))];
+  if(foiPublicado(g))return [el('div',{className:'cartao quadro-vazio'},el('span',{className:'sem-foto'},icone('certo',20)),el('h2',{textContent:'Envio confirmado'}),el('p',{textContent:'Você já pode voltar à biblioteca e continuar trabalhando.'}),...(p?.link?[linkFora(p.link,'Ver no Instagram')]:[])),previa,...noTikTok,acaoFixa('Ir para Conteúdo',()=>irPara('biblioteca'))];
+  if(postando?.id!==g.id)postando={id:g.id,legenda:c?.legenda||'',data:c?.data||'',quando:c?.data||!conta?'dia':'agora',autorizado:false,conferi:false,...(g.musica?{musica:g.musica}:{})};
+  const meu=postando,legenda=el('textarea',{value:meu.legenda,maxLength:2200,rows:4,className:'larga',placeholder:'Escreva a legenda do post'});legenda.setAttribute('aria-label','Legenda do post');legenda.oninput=()=>{meu.legenda=legenda.value};
+  const caixa=(k,t)=>{const i=el('input',{type:'checkbox',checked:meu[k]});i.onchange=()=>{meu[k]=i.checked;i.blur()};return el('label',{className:'confirma'},i,t)};
+  const guardar=(mudanca,certo)=>enviar('/api/cartao',{titulo:(linhaUnica(g.texto)||'Reel de '+nomeDe(g.projeto)).slice(0,80),etapa:'pronto',redes:['instagram'],data:'',montagem:g.id,...(cartaoDo(g)||{}),legenda:meu.legenda,...mudanca},certo);
+  const opcao=(k,desenho,t)=>{const b=el('button',{onclick:()=>{meu.quando=k;desenhar()}},icone(desenho,16),t);b.setAttribute('aria-pressed',meu.quando===k);return b};
+  const data=el('input',{type:'date',value:meu.data,min:hojeTexto()});data.onchange=()=>{meu.data=data.value};
+  const publicarAgora=async()=>{
+    if(!meu.autorizado)return avisar('Marque que quem aparece autorizou.');
+    if(p?.estado==='incerto'&&!meu.conferi)return avisar('Confira no Instagram e marque que já conferiu.');
+    if(!confirm('Publicar AGORA em '+conta+'? Qualquer pessoa vai poder ver.'))return;
+    if(!await guardar({},'Rascunho guardado'))return;   // se o envio falhar, a legenda ja esta salva
+    const {id,data,quando,...resto}=meu;if(await enviar('/api/publicar',{montagem:id,conta:ig.conta.username,...resto},'Enviando para o Instagram')){postando=null;desenhar()}};
+  const marcarDia=async()=>{if(!meu.data)return avisar('Escolha o dia.');if(await guardar({data:meu.data},'Marcado para '+dia(meu.data))){filtro='agendado';irPara('biblioteca')}};
+  const agora=conta?[el('div',{className:'cartao formulario'},...escolherMusica(meu,g),caixa('autorizado','Quem aparece no vídeo autorizou este post'),...(p?.estado==='incerto'?[caixa('conferi','Já conferi: não apareceu no Instagram')]:[])),el('p',{className:'fraco',textContent:'O conteúdo será publicado no canal selecionado, depois de você confirmar.'}),...noTikTok,acaoFixa(p?'Tentar novamente':'Publicar agora',publicarAgora)]
+    :[el('p',{textContent:'O Instagram ainda não está ligado.'}),el('button',{textContent:'Ver as redes',onclick:()=>irPara('canais')}),...noTikTok];
+  const noDia=[el('div',{className:'cartao formulario'},el('label',{className:'campo'},'Dia',data)),el('p',{className:'fraco',textContent:'Fica na Agenda. Eu não publico sozinho: no dia, você abre este post e confirma.'}),...noTikTok,acaoFixa('Marcar este dia',marcarDia)];
+  return [...(p?[el('div',{className:'cartao quadro-vazio',role:'status'},el('span',{className:'sem-foto'},icone('relogio',20)),el('h2',{textContent:'Seu rascunho está salvo'}),el('p',{textContent:p.erro}),el('p',{textContent:p.estado==='incerto'?'Confira no Instagram antes de tentar de novo.':'O vídeo e a legenda continuam aqui.'}))]:[]),
+    previa,el('div',{className:'cartao canal'},el('strong',{textContent:'Canal'}),el('div',{className:'linha'},icone('foto'),'Instagram  ·  '+(conta||'ainda não conectado'))),
+    el('div',{className:'cartao escrito'},el('strong',{textContent:'Legenda'}),legenda),...perguntaNaLegenda(meu,g),el('button',{textContent:'Guardar rascunho',onclick:()=>guardar({},'Rascunho guardado')}),
+    tituloDe('Quando publicar?'),el('div',{className:'segmentos'},opcao('agora','certo','Agora'),opcao('dia','relogio','Agendar')),...(meu.quando==='agora'?agora:noDia)];
+}
+function resultados(){
+  const ig=dados.instagram;
+  if(!ig?.ligado)return [];
+  const cab=[el('h2',{textContent:'Instagram'}),...(ig.erro?[el('p',{textContent:ig.erro})]:[])];
+  if(!ig.conta)return [...cab,...(ig.erro?[]:[el('p',{textContent:'Buscando sua conta agora…'})])];
+  const n=v=>v==null?'ainda sem número':v.toLocaleString('pt-BR'),dia=t=>new Date(t).toLocaleDateString('pt-BR');
+  const nomes={views:'Visualizações',reach:'Pessoas alcançadas',likes:'Curtidas',comments:'Comentários',saved:'Salvamentos',shares:'Compartilhamentos',tempo_medio:'Tempo médio assistido (s)'};
+  const faltam=ig.minimo-ig.maduros;
+  return [...cab,el('p',{textContent:'@'+ig.conta.username+' · '+n(ig.conta.followers_count)+' seguidores · '+n(ig.conta.media_count)+' posts'}),
+    el('div',{className:'linha'},el('button',{textContent:'Buscar agora',onclick:()=>enviar('/api/instagram',{},'Resultados atualizados')}),el('span',{className:'fraco',textContent:ig.quando?'Atualizado às '+new Date(ig.quando*1000).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'. Busco sozinho a cada 3 horas.':''})),
+    el('div',{className:'cartao recado'},el('strong',{textContent:faltam>0?'Ainda juntando resultados: '+ig.maduros+' de '+ig.minimo:'Já estou aprendendo com seus resultados'}),
+      el('p',{className:'fraco',textContent:faltam>0?'Preciso de '+ig.minimo+' Reels publicados por aqui, cada um com pelo menos 2 dias no ar. Com menos que isso, seria chute.':'Os Reels que passaram da metade dos seus em visualizações puxam as próximas sugestões para o estilo deles.'})),
+    ...(ig.posts.length?[el('div',{className:'etapas'},...ig.posts.map(p=>el('div',{className:'cartao'},el('h3',{textContent:(p.legenda||'Sem legenda').slice(0,80)}),
+      el('p',{className:'fraco',textContent:dia(p.publicado)+(p.montagem?' · feito aqui':'')}),el('ul',{},...Object.entries(nomes).filter(([k])=>k in p.numeros).map(([k,t])=>el('li',{textContent:t+': '+n(p.numeros[k])}))),
+      p.link?el('a',{href:p.link,target:'_blank',rel:'noopener noreferrer',textContent:'Ver no Instagram'}):'')))]:[el('p',{textContent:'Nenhum post ainda. Na aba Reels, escolha um vídeo e toque em "Continuar para publicar".'})])];
+}
+let oficina=null,numeroPalco=0,ouvindo=false,mesa=null;
+async function pegarOficina(){
+  const r=await fetch('/api/estudio');if(!r.ok)throw Error();oficina=await r.json();
+  for(const k in oficina.opcoes.estilo)if(![...document.fonts].some(f=>f.family==='letra-'+k))document.fonts.add(new FontFace('letra-'+k,'url(/fonte/'+k+')'));
+}
+function amostra(o,projeto,pega){
+  const svg='http://www.w3.org/2000/svg',id='cor-'+(++numeroPalco),filtro=document.createElementNS(svg,'filter'),desenho=document.createElementNS(svg,'svg');
+  filtro.id=id;filtro.setAttribute('color-interpolation-filters','sRGB');desenho.setAttribute('width',0);desenho.setAttribute('height',0);desenho.style.position='absolute';
+  const mats=[0,1].map(()=>{const m=document.createElementNS(svg,'feColorMatrix');m.setAttribute('type','matrix');filtro.append(m);return m});desenho.append(filtro);
+  const palco=el('div',{className:'palco'}),filme_=el('div',{className:'filme'}),clarao=el('div',{className:'clarao'}),bordas=el('img',{src:'/vinheta.png',alt:''}),letreiro=el('img',{alt:''}),faixa=el('img',{alt:''}),tempo=el('p',{className:'fraco'});
+  palco.append(desenho,filme_,bordas,letreiro,faixa);const trilha=el('audio',{preload:'auto'});palco.append(trilha);faixa.style.display='none';let falando='',ganhos={};
+  let videos={},clipes=[],n=0,passado=0,vez=0,vezCor=0,total=0;
+  letreiro.onerror=()=>{letreiro.style.display='none';avisar('Esse texto tem emoji ou símbolo que ainda não consigo escrever')};
+  letreiro.onload=()=>{letreiro.style.display=''};
+  const vel=()=>o.velocidade[pega().velocidade];
+  function tocarClipe(){
+    const [m,a]=clipes[n],v=videos[m];
+    for(const x of Object.values(videos)){x.classList.toggle('no-ar',x===v);if(x!==v)x.pause()}
+    v.currentTime=a;v.playbackRate=vel();v.play().catch(()=>{});
+    if(!n)recomecar();
+  }
+  function recomecar(){
+    const e=pega();if(!ouvindo||!e.trilha){trilha.pause();return}
+    trilha.currentTime=e.trilha_inicio||0;trilha.play().catch(()=>{});
+  }
+  function volume(){
+    const e=pega(),t=(dados.sons||[]).find(x=>x.id===e.trilha),src=t?'/som/'+t.id:'';
+    if((trilha.getAttribute('src')||'')!==src){if(src)trilha.src=src;else trilha.removeAttribute('src')}
+    trilha.loop=t?.tipo==='musica';trilha.volume=(e.vol_trilha??80)/100;
+    for(const [m,v] of Object.entries(videos)){
+      const db=o.audios[m]?.ganho;
+      if(ouvindo&&db!=null&&e.vol_original){
+        mesa??=new AudioContext();mesa.resume();
+        if(!ganhos[m]){ganhos[m]=mesa.createGain();mesa.createMediaElementSource(v).connect(ganhos[m]).connect(mesa.destination)}
+        ganhos[m].gain.value=10**(db/20)*e.vol_original/100;v.muted=false;
+      }else v.muted=true;
+    }
+  }
+  function vigiar(minha){
+    if(minha!==vez||!palco.isConnected){if(!palco.isConnected)trilha.pause();return}
+    const [m,a,b]=clipes[n],v=videos[m],e=pega();
+    if(!v.seeking&&(v.currentTime>=b-.03||v.ended)){
+      passado+=(b-a)/vel();n++;if(n>=clipes.length){n=0;passado=0}
+      tocarClipe();
+    }else if(!v.seeking){
+      const local=Math.max(0,v.currentTime-a)/vel(),agora=passado+local,dura=e.transicao==='flash'?.2:.3;
+      const fala=(e.legendas||[]).find(l=>l[0]<=agora&&agora<l[1])?.[2]||'';
+      if(fala!==falando){falando=fala;faixa.style.display=fala?'':'none';if(fala)faixa.src='/legenda.png?'+new URLSearchParams({texto:fala,alto:e.texto&&e.lugar==='baixo'?1:0})}
+      letreiro.style.visibility=e.quando==='tudo'||(e.quando==='inicio'&&agora<3)||(e.quando==='fim'&&agora>=total-3)?'visible':'hidden';
+      clarao.style.background=e.transicao==='flash'?'#fff':'#000';
+      clarao.style.opacity=e.transicao==='seco'||!n?0:Math.max(0,1-local/dura);
+    }
+    requestAnimationFrame(()=>vigiar(minha));
+  }
+  function filme(){
+    const e=pega();
+    clipes=o.projetos[projeto()].roteiros[e.modelo][e.ritmo];n=0;passado=0;total=clipes.reduce((t,c)=>t+c[2]-c[1],0)/vel();
+    const minha=++vez;ganhos={};
+    videos=Object.fromEntries([...new Set(clipes.map(c=>c[0]))].map(m=>[m,el('video',{src:'/video/'+m,muted:true,playsInline:true,preload:'auto'})]));
+    filme_.replaceChildren(...Object.values(videos),clarao);
+    tempo.textContent=s(total)+' · '+clipes.length+(clipes.length===1?' corte':' cortes')+(ouvindo?'':' · amostra sem som');
+    volume();tocarClipe();requestAnimationFrame(()=>vigiar(minha));
+  }
+  async function cor(){
+    const e=pega(),minha=++vezCor,{vinheta,...resto}=e.ajustes;
+    bordas.style.opacity=vinheta/100;
+    for(const v of Object.values(videos))v.style.transform='scale('+e.zoom/100+')';
+    if(!Object.values(resto).some(Boolean)){filme_.style.filter='';return}
+    const r=await fetch('/matriz?'+new URLSearchParams(resto));
+    if(!r.ok||minha!==vezCor)return;
+    (await r.json()).matrizes.forEach((m,i)=>mats[i].setAttribute('values',m.join(' ')));
+    filme_.style.filter='url(#'+id+')';
+  }
+  function letras(){
+    const e=pega();
+    if(e.texto)letreiro.src='/texto?'+new URLSearchParams({texto:e.texto,estilo:e.estilo,lugar:e.lugar,cor_texto:e.cor_texto,tamanho:e.tamanho});
+    else{letreiro.removeAttribute('src');letreiro.style.display='none'}
+  }
+  function parada(){   // miniatura: uma foto no lugar do video, com a mesma cor e o mesmo texto
+    const e=pega(),m=o.projetos[projeto()].roteiros[e.modelo][e.ritmo][0][0],capa=dados.midias.find(x=>x.id===m)?.sugestoes.find(x=>x.tipo==='capa');
+    filme_.replaceChildren(...(capa?[el('img',{src:'/capa/'+capa.id,alt:''})]:[]));
+  }
+  return {palco,tempo,filme,cor,letras,volume,recomecar,parada,total:()=>total};
+}
+function duelo(){
+  const caixa=el('div',{className:'cartao'},el('h2',{textContent:'Qual você postaria?'}),el('p',{className:'fraco',textContent:'O mesmo trabalho, duas edições. Toque na que você gosta mais. É assim que eu aprendo, sem você precisar explicar.'}));
+  const corpo=el('div',{},esperandoAqui('Preparando as duas…'));caixa.append(corpo);
+  (async()=>{
+    try{await pegarOficina()}catch{corpo.textContent='Não consegui preparar agora.';return}
+    const projeto=dados.trabalho;
+    if(!oficina.projetos[projeto]){corpo.replaceChildren(...semMaterial('vídeo'));return}
+    const [a,b]=[...oficina.projetos[projeto].surpresas].sort((x,y)=>x.vezes-y.vezes);
+    const telas=[a,b].map(x=>amostra(oficina,()=>projeto,()=>x.escolha));
+    const votar=venceu=>enviar('/api/duelo',{a:a.escolha,b:b.escolha,venceu},'Entendi. Veja mais duas.');
+    corpo.replaceChildren(...trocarTrabalho(),el('p',{}),el('div',{className:'duelo'},...telas.map((t,i)=>el('div',{},t.palco,el('button',{textContent:i?'Prefiro a da direita':'Prefiro a da esquerda',className:'larga',onclick:()=>votar(i?'b':'a')})))),
+      el('p',{},el('button',{textContent:'Nenhuma das duas',onclick:()=>votar('nenhuma')})));
+    telas.forEach(t=>{t.filme();t.cor();t.letras()});
+  })();
+  return caixa;
+}
+let atelie=null,arte=null,pag=0,vezArte=0,projetoArte='';
+async function pegarArtes(){const r=await fetch('/api/artes');if(!r.ok)throw Error();atelie=await r.json()}
+async function abrirArtes(c){
+  c.replaceChildren(esperandoAqui('Preparando suas fotos…'));
+  try{await pegarArtes();if(aba==='artes')c.replaceChildren(...artes())}
+  catch{if(aba==='artes')c.replaceChildren(el('p',{textContent:'Não consegui abrir. Aperte F5 para tentar de novo.'}))}
+}
+const modelosDaqui=()=>{const p=atelie.projetos[projetoArte||Object.keys(atelie.projetos)[0]];return atelie.modelos.filter(m=>p[m.nome])};
+function usarModelo(nome,tema){
+  projetoArte=atelie.projetos[dados.trabalho]?dados.trabalho:Object.keys(atelie.projetos)[0];
+  const m=atelie.modelos.find(x=>x.nome===nome);
+  arte={modelo:nome,tema:tema||arte?.tema||atelie.temas[0].id,formato:arte?.formato||'feed',legenda:m.legenda,paginas:structuredClone(atelie.projetos[projetoArte][nome])};pag=0;
+}
+function surpreenderArte(){
+  // So modelos que ja saem prontos: o de desenho disponivel precisa da escolha da pessoa.
+  const bons=modelosDaqui().filter(m=>atelie.projetos[projetoArte||Object.keys(atelie.projetos)[0]][m.nome].every(p=>p.foto||p.tipo==='texto'||p.tipo==='contato'));
+  if(!bons.length)return usarModelo(modelosDaqui()[0].nome);
+  const k=vezArte++,temas=atelie.temas.filter(t=>t.casa);usarModelo(bons[k%bons.length].nome,temas[(k+Math.floor(k/bons.length))%temas.length].id);
+}
+let passadoArte=[],parteArte='ajustar',ajusteArte='brilho',recorteArte='zoom',ultimaArte=['',0],desfazerArte=()=>{};
+const PARTES_ARTE={recortar:['Recortar','recortar'],ajustar:['Ajustar','ajustes'],filtros:['Filtros','foto'],texto:['Texto','texto'],paginas:['Páginas','grade']};
+const RECORTES={zoom:['Aproximar',100,300,100],y:['Subir ou descer',0,100,46],x:['Lados',0,100,50]};
+function artes(){
+  const minhas=atelie.fotos.filter(f=>!f.projeto||f.projeto===dados.trabalho);
+  if(!atelie.projetos[dados.trabalho]&&!minhas.length)return semMaterial('foto');
+  if(!arte||(atelie.projetos[dados.trabalho]&&projetoArte!==dados.trabalho)){arte=null;passadoArte=[];projetoArte=dados.trabalho;if(!atelie.projetos[projetoArte])projetoArte='';surpreenderArte()}
+  const folha=el('img',{className:'folha',alt:'Página da arte'}),tiras=el('div',{className:'tiras'}),painel=el('div',{className:'painel-ed'}),prontas=el('div'),nome=el('strong'),situacao=el('small');
+  let espera,cobertor;const descobrir=()=>{clearTimeout(cobertor);cobrir(folha.parentNode)};folha.onload=descobrir;
+  const atual=()=>arte.paginas[pag],endereco=n=>'/arte_previa.jpg?'+new URLSearchParams({n,d:JSON.stringify({...arte,legenda:undefined})});
+  folha.onerror=async()=>{descobrir();const r=await fetch(folha.src);if(!r.ok)avisar((await r.json()).erro)};
+  const marcarVolta=()=>{const b=$('desfazer-ed');if(b)b.disabled=!passadoArte.length};
+  function lembrar(oque=''){   // arrastar uma regua ou escrever um texto e uma mudanca so para o Desfazer
+    const agora=Date.now();if(!oque||ultimaArte[0]!==oque+pag||agora-ultimaArte[1]>1500){passadoArte.push(structuredClone({arte,pag}));if(passadoArte.length>40)passadoArte.shift()}
+    ultimaArte=[oque+pag,agora];marcarVolta();
+  }
+  desfazerArte=()=>{const v=passadoArte.pop();if(!v)return;clearTimeout(espera);arte=v.arte;pag=v.pag;ultimaArte=['',0];marcarVolta();ver(true);opcoes()};
+  function ver(tudo){
+    const novo=endereco(pag);if(folha.getAttribute('src')!==novo){clearTimeout(cobertor);cobertor=setTimeout(()=>cobrir(folha.parentNode,'Atualizando…'),250);folha.src=novo}
+    if(tudo)tiras.replaceChildren(...arte.paginas.map((_,i)=>{const b=el('button',{onclick:()=>{pag=i;ver();opcoes()}},el('img',{src:endereco(i),alt:'Página '+(i+1)}));return b}),
+      ...(arte.paginas.length<atelie.maximo?[el('button',{className:'mais',textContent:'+',ariaLabel:'Adicionar página',onclick:novaPagina})]:[]));
+    else tiras.children[pag].firstChild.src=folha.src;
+    [...tiras.children].forEach((b,i)=>i<arte.paginas.length&&b.setAttribute('aria-pressed',i===pag));
+    nome.textContent=arte.modelo||'Arte';situacao.textContent='Rascunho de edição · página '+(pag+1)+' de '+arte.paginas.length;formato.value=arte.formato;
+  }
+  const depois=()=>{clearTimeout(espera);espera=setTimeout(()=>ver(),250)};
+  const ficha=(t,ligado,f)=>{const b=el('button',{textContent:t,onclick:f});b.setAttribute('aria-pressed',!!ligado);return b};
+  const tudo=f=>()=>{lembrar();f();ver(true);opcoes()},so=f=>()=>{lembrar();f();ver();opcoes()};
+  const novaPagina=tudo(()=>{arte.paginas.splice(pag+1,0,{tipo:'foto',foto:atual().foto,titulo:'',texto:''});pag++});
+  function controle(rotulo,valor,min,max,mostra,mudar){   // o cartao com uma regua so, entre a foto e as ferramentas
+    const i=el('input',{type:'range',min,max,value:valor}),n=el('span',{textContent:mostra(valor)});i.setAttribute('aria-label',rotulo);
+    i.oninput=()=>{lembrar('regua'+rotulo);n.textContent=mostra(+i.value);mudar(+i.value);depois()};i.onchange=()=>i.blur();
+    return el('div',{className:'cartao controle'},el('div',{className:'secao'},el('strong',{textContent:rotulo}),n),i);
+  }
+  const escrita=(rotulo,k,linhas)=>{const e=el('textarea',{value:atual()[k]||'',rows:linhas,maxLength:atelie.limites[k],className:'larga'});e.oninput=()=>{lembrar(k);atual()[k]=e.value;depois()};return el('label',{className:'campo'},rotulo,e)};
+  const recarregar=async()=>{await pegarArtes();listar();opcoes()};
+  const semFoto=()=>[el('p',{className:'fraco',textContent:'Esta página está sem foto. Escolha uma em Páginas.'})];
+  const partes={
+    recortar(p){
+      if(!p.foto)return [null,semFoto()];
+      const [t,min,max,padrao]=RECORTES[recorteArte];
+      return [controle(t,p[recorteArte]??padrao,min,max,v=>recorteArte==='zoom'?v+'%':v,v=>{atual()[recorteArte]=v}),
+        [el('div',{className:'linha'},...Object.entries(RECORTES).map(([k,[n]])=>ficha(n,recorteArte===k,()=>{recorteArte=k;opcoes()}))),
+          el('button',{textContent:'Voltar ao enquadramento original',onclick:so(()=>{for(const k in RECORTES)delete atual()[k]})})]];
+    },
+    ajustar(p){
+      if(!p.foto)return [null,semFoto()];
+      const v=p.ajustes?.[ajusteArte]||0,mudou=Object.values(p.ajustes||{}).some(Boolean);
+      return [controle(atelie.ajustes[ajusteArte],v,ajusteArte==='vinheta'?0:-100,100,x=>(x>0?'+':'')+x,x=>{atual().ajustes={...atual().ajustes,[ajusteArte]:x}}),
+        [el('div',{className:'linha'},...Object.entries(atelie.ajustes).map(([k,n])=>ficha(n,ajusteArte===k,()=>{ajusteArte=k;opcoes()}))),
+          el('div',{className:'linha'},el('button',{textContent:'Usar em todas as páginas',onclick:tudo(()=>{const x={...atual().ajustes};arte.paginas.forEach(q=>{q.ajustes={...x}})})}),el('button',{textContent:'Voltar às cores originais',disabled:!mudou,onclick:so(()=>{atual().ajustes={}})}))]];
+    },
+    filtros(p){
+      const igual=v=>Object.keys(atelie.ajustes).every(k=>(v[k]||0)===(p.ajustes?.[k]||0));
+      return [null,[...(p.foto?[el('h3',{textContent:'Filtro da foto'}),el('div',{className:'linha'},...Object.values(atelie.visuais).map(v=>ficha(v.nome,igual(v.ajustes),so(()=>{atual().ajustes={...v.ajustes}})))),
+          el('button',{textContent:'Usar em todas as páginas',onclick:tudo(()=>{const x={...atual().ajustes};arte.paginas.forEach(q=>{q.ajustes={...x}})})})]:[]),
+        ...[['Estilo da sua identidade',true],['Outros estilos',false]].flatMap(([titulo,casa])=>[el('h3',{textContent:titulo}),el('div',{className:'linha'},...atelie.temas.filter(t=>t.casa===casa).map(t=>ficha(t.nome,arte.tema===t.id,tudo(()=>{arte.tema=t.id}))))])]];
+    },
+    texto(){
+      const legenda=el('textarea',{value:arte.legenda,rows:4,maxLength:2200,className:'larga'});legenda.oninput=()=>{lembrar('legenda');arte.legenda=legenda.value};
+      return [null,[escrita('Título','titulo',2),escrita('Texto menor','texto',2),el('label',{className:'campo'},'Legenda do post',legenda)]];
+    },
+    paginas(p){
+      const comFoto=p.tipo==='capa'||p.tipo==='foto',arquivo=el('input',{type:'file',accept:'image/jpeg,image/png,image/webp',multiple:true,className:'larga'});
+      arquivo.onchange=async()=>{
+        const antes=new Set(atelie.fotos.map(f=>f.id));avisar('Enviando…');
+        try{for(const f of arquivo.files){if(f.size>4e7)throw Error('cada foto precisa ter até 40 MB.');
+          const r=await fetch('/api/foto?'+new URLSearchParams({nome:f.name,trabalho:dados.trabalho}),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:f});if(!r.ok)throw Error((await r.json()).erro)}
+          avisar('Foto guardada')}
+        catch(e){avisar('Não guardou: '+e.message)}
+        await pegarArtes();const nova=atelie.fotos.find(f=>!antes.has(f.id));if(nova){lembrar();atual().foto=nova.id}ver();opcoes();
+      };
+      const trocar=d=>tudo(()=>{const [x]=arte.paginas.splice(pag,1);pag+=d;arte.paginas.splice(pag,0,x)});
+      return [null,[el('div',{className:'linha'},el('button',{textContent:'Me surpreenda',className:'principal',onclick:tudo(surpreenderArte)})),...trocarTrabalho(),
+        el('h3',{textContent:'O que você quer contar?'}),el('div',{className:'linha'},...modelosDaqui().map(m=>ficha(m.nome,arte.modelo===m.nome,tudo(()=>usarModelo(m.nome))))),
+        el('p',{className:'fraco',textContent:atelie.modelos.find(m=>m.nome===arte.modelo)?.dica||''}),
+        el('h3',{textContent:'Página '+(pag+1)+' de '+arte.paginas.length+(comFoto&&!p.foto?': escolha a foto':'')}),
+        el('div',{className:'fotos'},...(comFoto?[]:[ficha('Sem foto',!p.foto,so(()=>{atual().foto=null}))]),...minhas.map(f=>{const b=el('button',{onclick:so(()=>{atual().foto=f.id})},el('img',{src:'/miniatura/'+f.id,alt:'Foto '+f.data,loading:'lazy'}),f.data||'sua foto');b.setAttribute('aria-pressed',p.foto===f.id);return b})),
+        ...(atelie.fotos.length?[]:[el('p',{textContent:'Nenhuma foto ainda. Envie fotos abaixo ou na aba Mídia.'})]),
+        el('label',{className:'campo'},'Enviar fotos deste aparelho',arquivo),el('p',{className:'fraco',textContent:'Só envie foto de quem autorizou. A localização gravada na foto é removida.'}),
+        el('h3',{textContent:'Tipo desta página'}),el('div',{className:'linha'},...Object.entries(atelie.tipos).map(([k,t])=>ficha(t,p.tipo===k,tudo(()=>{atual().tipo=k})))),
+        el('div',{className:'linha'},el('button',{textContent:'‹ Mover para antes',disabled:!pag,onclick:trocar(-1)}),el('button',{textContent:'Mover para depois ›',disabled:pag===arte.paginas.length-1,onclick:trocar(1)}),
+          el('button',{textContent:'Adicionar página',disabled:arte.paginas.length>=atelie.maximo,onclick:novaPagina}),
+          el('button',{textContent:'Tirar esta página',disabled:arte.paginas.length===1,onclick:tudo(()=>{arte.paginas.splice(pag,1);pag=Math.min(pag,arte.paginas.length-1)})}))]];
+    }};
+  let salvando=false;
+  async function salvar(){   // dois toques seguidos nao podem virar duas artes
+    if(salvando)return;salvando=true;
+    try{const r=await enviar('/api/arte',arte,'Arte salva. Escolha o dia ou baixe as imagens.');if(r)await pegarArtes();return r}finally{salvando=false}
+  }
+  async function continuar(){
+    const r=await salvar();if(!r)return;
+    const c=dados.agenda?.cartoes.find(x=>x.arte===r.id);arte=null;passadoArte=[];if(c)abertos.add(c.id);irPara('agenda');
+    if(c)$('cartao-'+c.id)?.scrollIntoView({block:'start'});
+  }
+  function opcoes(){
+    const foco=document.activeElement?.tagName==='BUTTON'?document.activeElement.textContent:'',[regua,resto]=partes[parteArte](atual());
+    painel.replaceChildren(...(regua?[regua]:[]),el('div',{className:'ferramentas'},...Object.entries(PARTES_ARTE).map(([k,[t,desenho]])=>{const b=ferramenta(desenho,t,()=>{parteArte=k;opcoes()});b.setAttribute('aria-pressed',parteArte===k);return b})),
+      ...resto,el('div',{className:'linha fim-ed'},el('button',{textContent:'Salvar e pôr na agenda',onclick:async()=>{if(await salvar()){listar();opcoes()}}})));
+    if(foco)[...painel.querySelectorAll('button')].find(b=>b.textContent===foco)?.focus({preventScroll:true});
+  }
+  function listar(){
+    prontas.replaceChildren(...(atelie.salvas.length?[el('h2',{textContent:'Artes prontas'}),el('p',{className:'fraco',textContent:'Nada foi publicado. No celular, toque na imagem para baixar uma por uma.'})]:[]),
+      ...atelie.salvas.map(a=>el('div',{className:'cartao'},el('h3',{textContent:a.modelo}),el('div',{className:'fotos'},...Array.from({length:a.paginas},(_,i)=>el('a',{href:'/arte/'+a.id+'/'+i+'.jpg',download:'arte_'+a.id+'_'+(i+1)+'.jpg'},el('img',{src:'/arte/'+a.id+'/'+i+'.jpg',alt:'Página '+(i+1),loading:'lazy'})))),
+        el('div',{className:'linha',style:'margin-top:10px'},el('a',{href:'/arte/'+a.id+'.zip',download:'arte_'+a.id+'.zip',textContent:'Baixar todas'}),el('button',{textContent:'Apagar',onclick:async()=>{if(confirm('Apagar esta arte?')&&await enviar('/api/arte_apagar',{id:a.id},'Arte apagada'))await recarregar()}})))));
+  }
+  const formato=el('select',{},...Object.entries(atelie.formatos).map(([k])=>el('option',{value:k,textContent:{feed:'4:5',story:'9:16'}[k]||k})));formato.setAttribute('aria-label','Formato: 4:5 para o feed, 9:16 para o story');
+  formato.value=arte.formato;formato.onchange=()=>{const k=formato.value;formato.blur();tudo(()=>{arte.formato=k})()};
+  ver(true);opcoes();listar();marcarVolta();
+  return [el('div',{className:'atelie'},el('div',{className:'celular'},el('div',{className:'detalhe'},el('span',{className:'miolo'},nome,situacao),el('span',{className:'pilula'},formato,icone('abaixo',12))),
+    el('div',{className:'tela-ed'},folha),el('div',{className:'linha-tempo'},tiras)),painel),prontas,acaoFixa('Continuar para publicar',continuar)];
+}
+let casa=null,passosMarca=[],verTipo='nuvem',vezMarca=0,tipoEnvio='nuvem';
+async function pegarMarca(){const r=await fetch('/api/marca');if(!r.ok)throw Error();casa=await r.json()}
+async function abrirMarca(c){
+  c.replaceChildren(esperandoAqui('Abrindo sua identidade…'));
+  try{await pegarMarca();if(aba==='marca')c.replaceChildren(...marca())}
+  catch{if(aba==='marca')c.replaceChildren(el('p',{textContent:'Não consegui abrir. Aperte F5 para tentar de novo.'}))}
+}
+function marca(){
+  const vitrine=el('div',{className:'celular'}),painel=el('div'),acervo=el('div');
+  let espera;
+  const m=()=>casa.marca,ficha=(t,ligado,f)=>{const b=el('button',{textContent:t,onclick:f});b.setAttribute('aria-pressed',ligado);return b};
+  const doTipo=t=>casa.itens.filter(x=>x.tipo===t&&x.ativo),peca=x=>el('img',{src:'/marca_item/'+x.id,alt:x.nome,loading:'lazy'});
+  async function salvar(mudanca,guardar=true){
+    const antes=structuredClone(m());
+    if(!await enviar('/api/marca',{...antes,...mudanca},'Identidade atualizada'))return;
+    if(guardar)passosMarca.push(antes);await pegarMarca();vestir();mostrar();opcoes();
+  }
+  function vestir(){const l=document.querySelector('link[href^="/marca.css"]');l.href='/marca.css?v='+Date.now();atelie=null}
+  function mostrar(){
+    const v='?v='+(++vezMarca)+'-'+Date.now();
+    vitrine.replaceChildren(el('div',{className:'linha'},el('img',{className:'retrato',src:'/marca_perfil.jpg'+v,alt:'Foto do perfil'}),el('div',{},el('strong',{textContent:m().nome||'Seu nome'}),el('p',{className:'fraco',textContent:m().frase}))),
+      el('p',{}),el('div',{className:'rodinha'},...m().destaques.map(d=>el('span',{},el('img',{src:d.icone?'/marca_item/'+d.icone:'/marca_perfil.jpg'+v,alt:''}),d.nome))),
+      el('div',{className:'mural'},...[0,1,2,3,4,5].map(i=>el('img',{src:'/marca_previa/'+i+'.jpg'+v,alt:'Exemplo de post '+(i+1)}))),
+      el('p',{className:'fraco',textContent:'É assim que seu perfil ficaria. Nada foi publicado.'}));
+  }
+  function sortear(){
+    const um=t=>{const l=doTipo(t);return l.length?l[Math.floor(Math.random()*l.length)].id:null},usos={...m().usos};
+    usos.nuvem=um('nuvem')??usos.nuvem;const t=doTipo('textura');if(t.length)usos.vivo=um('textura');
+    const letras=k=>{const l=Object.keys(casa[k]).slice(0,3);return l[Math.floor(Math.random()*l.length)]};
+    salvar({usos,titulo:letras('titulos'),impacto:letras('impactos')});
+  }
+  const campo=(rotulo,k,max)=>{const i=el('input',{value:m()[k],maxLength:max});i.onchange=()=>{i.blur();salvar({[k]:i.value})};return el('label',{className:'campo'},rotulo,i)};
+  const letras=(k,lista)=>el('div',{className:'linha'},...Object.entries(lista).map(([id,t])=>{
+    if(![...document.fonts].some(f=>f.family==='letra-'+id))document.fonts.add(new FontFace('letra-'+id,'url(/fonte/'+id+')'));
+    const b=ficha(t,m()[k]===id,()=>salvar({[k]:id}));b.style.fontFamily='letra-'+id;b.style.fontSize='20px';return b}));
+  function opcoes(){
+    const rolagem=scrollY,forca=el('input',{type:'range',min:0,max:100,value:m().forca});forca.onchange=()=>salvar({forca:+forca.value});
+    painel.replaceChildren(el('h2',{textContent:'Sua identidade visual'}),el('p',{className:'fraco',textContent:'O que você muda aqui vale para as artes novas, os destaques e, se você escolher em Conta, as cores do aplicativo.'}),
+      el('div',{className:'linha'},el('button',{textContent:'Me surpreenda',className:'principal',onclick:sortear}),
+        el('button',{textContent:'Desfazer',disabled:!passosMarca.length,onclick:()=>salvar(passosMarca.pop(),false)}),
+        el('a',{href:'/marca_kit.zip',download:'kit_do_perfil.zip',textContent:'Baixar foto do perfil e capas dos destaques'})),
+      el('p',{}),el('div',{className:'linha'},campo('Nome da marca','nome',30),campo('Frase','frase',60)),
+      el('h3',{textContent:'Cores'}),el('div',{className:'cores'},...Object.entries(casa.cores).map(([k,t])=>{const i=el('input',{type:'color',value:m().cores[k]});i.onchange=()=>{i.blur();salvar({cores:{...m().cores,[k]:i.value}})};return el('label',{className:'campo'},t,i)})),
+      el('h3',{textContent:'Letra dos títulos'}),letras('titulo',casa.titulos),el('h3',{textContent:'Letra de impacto'}),letras('impacto',casa.impactos),
+      el('h3',{textContent:'Presença das nuvens'}),el('label',{className:'regua'},'Discreta ou forte',forca,''),
+      ...Object.entries(casa.lugares).flatMap(([k,l])=>{const lista=doTipo(l.tipo);return [el('h3',{textContent:l.nome}),lista.length?el('div',{className:'pecas'},...lista.map(x=>{const b=el('button',{title:x.nome,onclick:()=>salvar({usos:{...m().usos,[k]:m().usos[k]===x.id?null:x.id}})},peca(x));b.setAttribute('aria-pressed',m().usos[k]===x.id);return b})):el('p',{className:'fraco',textContent:'Nenhum elemento deste tipo ainda. Adicione no fim da página.'})]}),
+      el('h3',{textContent:'Destaques do perfil'}),...m().destaques.map((d,i)=>{
+        const nome=el('input',{value:d.nome,maxLength:15}),mudar=x=>salvar({destaques:m().destaques.map((y,j)=>j===i?{...y,...x}:y)});nome.setAttribute('aria-label','Nome do destaque');nome.onchange=()=>{nome.blur();mudar({nome:nome.value})};
+        return el('div',{className:'item'},el('div',{className:'linha'},nome,el('button',{textContent:'Tirar',onclick:()=>salvar({destaques:m().destaques.filter((_,j)=>j!==i)})})),
+          el('div',{className:'pecas'},...doTipo('icone').map(x=>{const b=el('button',{title:x.nome,onclick:()=>mudar({icone:x.id})},peca(x));b.setAttribute('aria-pressed',d.icone===x.id);return b})))}),
+      ...(m().destaques.length<12?[el('p',{},el('button',{textContent:'Adicionar destaque',onclick:()=>salvar({destaques:[...m().destaques,{nome:'Novo',icone:doTipo('icone')[0]?.id??null}]})}))]:[]));
+    scrollTo(0,rolagem);
+  }
+  async function atualizar(){await pegarMarca();mostrar();opcoes();biblioteca()}
+  function biblioteca(){
+    const envio=el('input',{type:'file',accept:'image/png,image/jpeg,image/webp',multiple:true,className:'larga'});envio.setAttribute('aria-label','Arquivo do elemento');
+    envio.onchange=async()=>{
+      avisar('Enviando…');
+      try{for(const f of envio.files){if(f.size>4e7)throw Error('cada imagem precisa ter até 40 MB.');
+        const r=await fetch('/api/marca_item?'+new URLSearchParams({nome:f.name.replace(/\.[^.]+$/,''),tipo:tipoEnvio}),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:f});if(!r.ok)throw Error((await r.json()).erro)}
+        verTipo=tipoEnvio;avisar('Elemento guardado')}
+      catch(e){avisar('Não guardou: '+e.message)}
+      await atualizar();
+    };
+    const lista=casa.itens.filter(x=>x.tipo===verTipo),imp=casa.importacao;
+    const trocarTipo=x=>{const s=el('select',{},...Object.entries(casa.tipos).map(([k,t])=>el('option',{value:k,textContent:t})));s.value=x.tipo;s.setAttribute('aria-label','Tipo de '+x.nome);s.onchange=async()=>{if(await enviar('/api/marca_mudar',{id:x.id,tipo:s.value},'Movido para '+casa.tipos[s.value]))await atualizar()};return s};
+    acervo.replaceChildren(el('h2',{textContent:'Seus elementos'}),el('p',{className:'fraco',textContent:'São cópias. Mudar ou apagar aqui não mexe no seu Drive.'}),
+      el('div',{className:'linha'},el('button',{textContent:imp.trabalhando?'Buscando no Drive…':'Buscar novidades no Drive',disabled:imp.trabalhando,onclick:async()=>{if(await enviar('/api/marca_drive',{},'Buscando. Pode levar alguns minutos.')){await pegarMarca();biblioteca()}}}),imp.erro),
+      el('p',{}),el('div',{className:'linha'},...Object.entries(casa.tipos).map(([k,t])=>ficha(t+' ('+casa.itens.filter(x=>x.tipo===k).length+')',verTipo===k,()=>{verTipo=k;biblioteca()}))),el('p',{}),
+      el('div',{className:'fotos'},...lista.map(x=>el('div',{},el('a',{href:'/marca_item/'+x.id,target:'_blank',className:'pecas',style:'display:block'},el('button',{className:x.ativo?'':'fora',title:'Ver grande: '+x.nome},peca(x))),trocarTipo(x),
+        el('button',{textContent:x.ativo?'Não usar':'Usar',className:'larga',onclick:async()=>{if(await enviar('/api/marca_mudar',{id:x.id,ativo:!x.ativo},x.ativo?'Guardado, mas fora das escolhas':'De volta às escolhas'))await atualizar()}}),
+        el('button',{textContent:'Apagar',className:'larga',onclick:async()=>{if(confirm('Apagar esta cópia? O arquivo do Drive continua lá.')&&await enviar('/api/marca_mudar',{id:x.id,apagar:true},'Apagado'))await atualizar()}})))),
+      ...(lista.length?[]:[el('p',{className:'fraco',textContent:'Vazio.'})]),
+      el('div',{className:'cartao'},el('h3',{textContent:'Adicionar elemento'}),el('p',{className:'fraco',textContent:'O que é?'}),el('div',{className:'linha'},...Object.entries(casa.tipos).map(([k,t])=>ficha(t,tipoEnvio===k,e=>{tipoEnvio=k;e.currentTarget.parentNode.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b===e.currentTarget))}))),el('p',{}),envio,
+        el('p',{className:'fraco',textContent:'PNG com fundo transparente funciona melhor. SVG ainda não é aceito.'})));
+    clearTimeout(espera);
+    if(imp.trabalhando)espera=setTimeout(async()=>{if(!acervo.isConnected)return;await pegarMarca();casa.importacao.trabalhando?biblioteca():atualizar()},4000);
+  }
+  mostrar();opcoes();biblioteca();
+  return [el('div',{className:'perfil marca'},vitrine,painel),acervo];
+}
+let abertos=new Set();
+const dia=t=>{const [a,m,d]=t.split('-').map(Number);return new Date(a,m-1,d).toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit'})};
+function agenda(){
+  const g=dados.agenda;
+  if(!g)return [el('p',{textContent:'Atualize a página para usar a Agenda.'})];
+  const n=new Date(),hoje=[n.getFullYear(),String(n.getMonth()+1).padStart(2,'0'),String(n.getDate()).padStart(2,'0')].join('-');
+  const salvar=(c,x,certo='Guardado')=>enviar('/api/cartao',{...c,...x},certo),nomes=Object.keys(g.etapas);
+  const reelsBons=(dados.montagens||[]).filter(r=>r.tipo==='montagem'&&r.acao==='gostei');
+  function cartao(c){
+    const prox=nomes[nomes.indexOf(c.etapa)+1],atrasado=c.data&&c.data<hoje&&c.etapa!=='publicado',reel=reelsBons.find(r=>r.id===c.montagem);
+    const campo=(rotulo,e)=>el('label',{className:'campo'},rotulo,e);
+    const titulo=el('input',{value:c.titulo,maxLength:80}),data=el('input',{type:'date',value:c.data}),legenda=el('textarea',{value:c.legenda,maxLength:2200,rows:4});
+    const lista=(itens,valor)=>{const e=el('select',{},...itens.map(([v,t])=>el('option',{value:v,textContent:t})));e.value=valor;return e};
+    const etapa=lista(Object.entries(g.etapas),c.etapa);
+    const opcoesReel=[['','Nenhum'],...reelsBons.map(r=>[r.id,(r.texto||r.projeto).replace(/\n/g,' ')+' · '+s(r.fim)])];
+    if(c.montagem&&!reel)opcoesReel.push([c.montagem,'Reel '+c.montagem]);
+    const qual=lista(opcoesReel,c.montagem||'');
+    const redes=Object.entries(g.redes).map(([k,t])=>{const b=el('button',{textContent:t,onclick:()=>b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true')});b.dataset.rede=k;b.setAttribute('aria-pressed',c.redes.includes(k));return b});
+    const editar=el('details',{open:abertos.has(c.id)},el('summary',{textContent:'Editar'}),el('div',{className:'formulario'},
+      campo('Título',titulo),campo('Dia',data),campo('Etapa',etapa),campo('Reel (só os que você marcou "Eu postaria")',qual),campo('Legenda',legenda),
+      el('div',{},'Onde postar',el('div',{className:'linha'},...redes)),
+      el('div',{className:'linha'},
+        el('button',{textContent:'Salvar',className:'principal',onclick:async()=>{abertos.delete(c.id);if(!await salvar(c,{titulo:titulo.value,data:data.value,etapa:etapa.value,montagem:+qual.value||null,legenda:legenda.value,redes:redes.filter(b=>b.getAttribute('aria-pressed')==='true').map(b=>b.dataset.rede)}))abertos.add(c.id)}}),
+        el('button',{textContent:'Apagar',onclick:()=>{if(confirm('Apagar "'+c.titulo+'" da agenda?'))enviar('/api/cartao',{id:c.id,apagar:true},'Apagado')}}))));
+    editar.ontoggle=()=>editar.open?abertos.add(c.id):abertos.delete(c.id);
+    const acoes=el('div',{className:'linha'});
+    if(prox)acoes.append(el('button',{textContent:'Mover para: '+g.etapas[prox],onclick:()=>salvar(c,{etapa:prox},'Agora em: '+g.etapas[prox])}));
+    if(c.legenda)acoes.append(el('button',{textContent:'Copiar legenda',onclick:()=>navigator.clipboard.writeText(c.legenda).then(()=>avisar('Legenda copiada'),()=>avisar('Não consegui copiar'))}));
+    if(c.arte)acoes.append(el('a',{href:'/arte/'+c.arte+'.zip',download:'arte_'+c.arte+'.zip',textContent:'Baixar imagens'}));
+    if(reel)acoes.append(el('a',{href:'/montagem/'+c.montagem,download:'reel_'+c.montagem+'.mp4',textContent:'Baixar vídeo'}));
+    return el('article',{id:'cartao-'+c.id,className:'cartao'+(atrasado?' atrasado':'')},el('h3',{textContent:c.titulo}),
+      el('p',{className:'fraco',textContent:(c.data?dia(c.data)+(atrasado?' (já passou)':''):'Sem dia marcado')+(c.redes.length?' · '+c.redes.map(r=>g.redes[r]).join(', '):'')}),
+      g.motivos[c.titulo]?el('p',{textContent:g.motivos[c.titulo]}):'',acoes,editar);
+  }
+  const nova=el('input',{placeholder:'Escreva uma ideia de post',maxLength:80,size:30});nova.setAttribute('aria-label','Nova ideia');
+  const criar=el('form',{className:'linha'},nova,el('button',{textContent:'Guardar ideia'}));
+  criar.onsubmit=e=>{e.preventDefault();nova.blur();enviar('/api/cartao',{titulo:nova.value,etapa:'ideia',redes:['instagram']},'Ideia guardada')};
+  const jaTem=d=>g.cartoes.some(c=>c.data===d.data&&c.titulo===d.nome);
+  return [el('p',{className:'fraco',textContent:'Aqui você organiza. Nada é publicado sozinho. Reel com "Eu postaria" e arte salva entram em "Pronto para postar".'}),
+    el('div',{className:'linha'},el('button',{textContent:'Montar minha semana',className:'principal',onclick:()=>enviar('/api/semana',{},'Semana montada. Mude o que quiser.')}),
+      ...(g.cartoes.some(c=>c.data&&c.etapa!=='publicado')?[el('a',{href:'/agenda.ics',download:'agenda.ics',textContent:'Baixar para o Google Agenda'})]:[])),
+    el('p',{}),criar,
+    ...(g.datas.length?[el('h3',{textContent:'Datas chegando (toque para criar um post)'}),el('div',{className:'linha'},...g.datas.map(d=>{
+      const b=el('button',{textContent:d.nome+' · '+dia(d.data),disabled:jaTem(d),onclick:()=>enviar('/api/cartao',{titulo:d.nome,data:d.data,etapa:'ideia',redes:['instagram']},'Post criado')});b.setAttribute('aria-pressed',jaTem(d));return b}))]:[]),
+    el('div',{className:'etapas'},...nomes.map(k=>{const l=g.cartoes.filter(c=>c.etapa===k);
+      return el('section',{},el('h3',{textContent:g.etapas[k]+' ('+l.length+')'}),...(l.length?l.map(cartao):[el('p',{className:'fraco',textContent:'Vazio.'})]))}))];
+}
+function perfil(){
+  const p=dados.perfil;
+  if(!p)return [el('p',{textContent:'Feche a janela preta e abra o Projeto SM de novo para usar esta aba.'})];
+  const d=p.dados,mudar=x=>enviar('/api/perfil',{...d,...x},'Guardado');
+  const campo=(chave,rotulo)=>{const i=el('input',{value:d[chave],maxLength:40});i.onchange=()=>{i.blur();mudar({[chave]:i.value})};return el('label',{className:'campo'},rotulo,i)};
+  const ficha=(texto,ligado,aoClicar)=>{const b=el('button',{textContent:texto,onclick:aoClicar});b.setAttribute('aria-pressed',ligado);return b};
+  const lado=el('div',{},el('h2',{textContent:'Primeira impressão'}),el('p',{className:'fraco',textContent:'O que a pessoa vê ao abrir seu Instagram. Nada é enviado para lá: isto é um rascunho.'}),
+    el('div',{className:'linha'},campo('nome','Nome artístico'),campo('cidade','Cidade')),
+    el('h3',{textContent:'Seus estilos (até 3)'}),
+    el('div',{className:'linha'},...p.estilos.map(e=>ficha(e,d.estilos.includes(e),()=>mudar({estilos:d.estilos.includes(e)?d.estilos.filter(x=>x!==e):[...d.estilos,e]})))),
+    el('h3',{textContent:'Como a pessoa fala com você'}),
+    el('div',{className:'linha'},...Object.entries(p.contatos).map(([c,t])=>ficha(t,d.contato===c,()=>mudar({contato:c})))),
+    el('h3',{textContent:'Qual bio combina mais com você?'}));
+  if(!p.bios.length)lado.append(el('p',{className:'fraco',textContent:'Preencha nome, cidade e pelo menos um estilo para ver as opções.'}));
+  for(const b of p.bios){const o=ficha(b.texto,d.bio===b.modelo,()=>mudar({bio:b.modelo}));o.className='bio';lado.append(o)}
+  const escolhida=p.bios.find(b=>b.modelo===d.bio)||p.bios[0];
+  const grade=el('div',{className:'grade'},...p.grade.map((g,i)=>{
+    const id=d.grade[i],b=el('button',{title:g.motivo});
+    b.append(...(id?[el('img',{src:'/capa/'+id,alt:g.titulo})]:[]),el('span',{textContent:(i<3?'📌 ':'')+g.titulo}));
+    b.onclick=()=>{
+      if(!p.capas.length)return avisar('Aprove capas em Material, no ajuste fino, primeiro.');
+      const usadas=Object.values(d.grade).filter(x=>x!==id),fila=[...p.capas.filter(x=>!usadas.includes(x)),null];
+      const nova={...d.grade},prox=fila[(fila.indexOf(id??null)+1)%fila.length];
+      if(prox)nova[i]=prox;else delete nova[i];
+      mudar({grade:nova});
+    };
+    return b;
+  }));
+  const celular=el('div',{className:'celular'},el('strong',{textContent:p.nome||'Seu nome'}),el('p',{className:'texto',textContent:escolhida?escolhida.texto:'Sua bio aparece aqui.'}),
+    el('div',{className:'destaques'},...p.destaques.map(t=>el('span',{textContent:t}))),grade,
+    el('p',{className:'fraco',textContent:'Clique em um quadrado para trocar a imagem. Só entram capas que você aprovou.'}));
+  const falta=p.grade.filter((_,i)=>!d.grade[i]);
+  lado.append(el('h3',{textContent:falta.length?'O que falta para a grade':'Grade completa'}),el('ul',{},...falta.map(g=>el('li',{},el('strong',{textContent:g.titulo+'. '}),g.motivo))));
+  return [el('div',{className:'perfil'},celular,lado)];
+}
+let altaJanela='hoje',novaModa='';
+function alta(){
+  const a=dados.alta;
+  if(!a)return [el('p',{textContent:'Atualize a página para usar esta aba.'})];
+  const doInstagram=[...aprendiComAsRedes(),...admirados(),...musicasEmAlta()];
+  if(!a.ligado)return [...doInstagram,el('h2',{textContent:'O que está em alta no YouTube'}),el('p',{textContent:'Falta ligar o YouTube. É grátis e só precisa ser feito uma vez: dê dois cliques em LIGAR_YOUTUBE.cmd na pasta do projeto e siga os passos que o Claude passou.'})];
+  const faz=t=>{const h=Math.floor((Date.now()-new Date(t))/36e5);return h<1?'agora há pouco':h<24?'há '+h+' h':'há '+Math.floor(h/24)+(h<48?' dia':' dias')};
+  const guardados=Object.fromEntries((dados.inspiracoes||[]).map(i=>[i.link,i.marcas]));
+  const cartao=v=>{
+    const link='https://www.youtube.com/watch?v='+v.video,marcas=guardados[link]||[];
+    const marcar=k=>enviar('/api/inspiracao',{link,marcas:marcas.includes(k)?marcas.filter(x=>x!==k):[...marcas,k]},'Entendi. Isso já conta no seu gosto.');
+    return el('div',{className:'cartao'},el('a',{href:link,target:'_blank',rel:'noopener noreferrer'},el('img',{src:'https://i.ytimg.com/vi/'+v.video+'/hqdefault.jpg',alt:'Abrir no YouTube: '+v.titulo,loading:'lazy',referrerPolicy:'no-referrer'})),
+      el('h3',{textContent:v.titulo}),el('p',{className:'fraco',textContent:v.canal+(v.vistas==null?'':' · '+v.vistas.toLocaleString('pt-BR')+' visualizações')+' · '+faz(v.publicado)}),v.copias>2?el('p',{textContent:'Ideia se espalhando: '+v.copias+' canais postaram com o mesmo título.'}):'',
+      el('div',{className:'linha'},...['humor','aleatorio','ousado','misterio','emocao','arte','edicao','gravar'].map(k=>{const b=el('button',{textContent:dados.marcas[k],onclick:()=>marcar(k)});b.setAttribute('aria-pressed',marcas.includes(k));return b})));
+  };
+  const janela=(k,t)=>{const b=el('button',{textContent:t,onclick:()=>{altaJanela=k;desenhar()}});b.setAttribute('aria-pressed',altaJanela===k);return b};
+  const secao=g=>{
+    const itens=a.itens.filter(v=>v.assunto===g&&v.janela===altaJanela);
+    return [el('h2',{textContent:g}),itens.length?el('div',{className:'alta'},...itens.map(cartao)):el('p',{className:'fraco',textContent:a.faltam.includes(g)?(a.erro?'Ainda não consegui buscar.':'Buscando agora…'):altaJanela==='hoje'?'Nada de novo nas últimas 24 horas. Veja em "Esta semana".':'Nada encontrado nesta semana.'})];
+  };
+  const campo=el('input',{placeholder:'Exemplo: nome de um filme, jogo ou meme',value:novaModa,maxLength:30});campo.setAttribute('aria-label','Moda nova');campo.oninput=()=>{novaModa=campo.value};
+  const seguir=async(n,sempre)=>{if(await enviar('/api/moda',{nome:n,sempre},'Estou procurando.'))novaModa=''};
+  const nova=el('form',{className:'linha'},campo,el('button',{textContent:'É moda de agora'}),el('button',{type:'button',textContent:'É meme que não envelhece',onclick:()=>{campo.blur();seguir(novaModa,true)}}));
+  nova.onsubmit=e=>{e.preventDefault();campo.blur();seguir(novaModa,false)};
+  const doDia=(a.do_dia||[]).filter(x=>!a.modas.some(m=>m.toLowerCase()===x.nome.toLowerCase()));
+  const moda=m=>{const g='Moda: '+m,itens=a.itens.filter(v=>v.assunto===g);
+    return [el('div',{className:'linha'},el('h3',{textContent:m}),a.sempre.includes(m)?el('span',{className:'fraco',textContent:'não envelhece'}):'',el('button',{textContent:'Essa já passou',onclick:()=>enviar('/api/moda',{nome:m,tirar:true},'Tirei. Não sugiro mais.')})),
+      itens.length?el('div',{className:'alta'},...itens.map(cartao)):el('p',{className:'fraco',textContent:a.faltam.includes(g)?'Buscando agora…':'Não achei gente da sua área usando esta moda no YouTube. Se vir no Instagram ou no TikTok, toque em Compartilhar e mande para o Projeto SM.'})]};
+  return [...doInstagram,el('h2',{textContent:'Modas do momento'}),el('p',{className:'fraco',textContent:'Assuntos que todo mundo comenta, usados por gente da sua área. Vídeos dos últimos 30 dias. Cada moda também ganha frases nos Reels. As passageiras somem sozinhas em 30 dias; as que não envelhecem ficam até você tirar.'}),
+    ...(a.modas||[]).flatMap(moda),...(doDia.length?[el('h3',{textContent:'O que o Brasil mais está buscando hoje'}),el('p',{className:'fraco',textContent:'Quase tudo aqui não vai combinar com você, e tudo bem. Toque só no que dá para usar com bom gosto.'}),
+      el('div',{className:'linha ideias'},...doDia.map(x=>el('button',{onclick:()=>seguir(x.nome,false)},x.nome,x.noticia?el('small',{textContent:x.noticia}):'')))]:[]),
+    el('h3',{textContent:'Viu outra? Escreva o nome dela'}),nova,
+    el('h2',{textContent:'O que está em alta no YouTube'}),
+    el('div',{className:'linha'},janela('hoje','Últimas 24 horas'),janela('semana','Esta semana'),el('button',{textContent:'Buscar de novo',onclick:()=>enviar('/api/tendencias',{},'Lista renovada')})),
+    el('p',{className:'fraco',textContent:'Vídeos publicados nesse período, do mais visto para o menos visto. Os primeiros assuntos são os estilos que você marcou em Perfil: troque lá e esta lista troca sozinha.'+(a.quando?' Atualizado '+faz(a.quando*1000)+'.':'')}),
+    ...(a.erro?[el('p',{textContent:a.erro})]:[]),...a.assuntos.flatMap(secao),
+    el('h2',{textContent:'Áudios que você guardou'}),el('p',{className:'fraco',textContent:'Ouviu um áudio bom num Reel? Toque no nome dele, depois em Compartilhar, e mande para o Projeto SM.'}),
+    el('ul',{},...(dados.inspiracoes||[]).filter(i=>i.marcas.includes('musica')&&i.rede!=='YouTube').map(i=>el('li',{},el('a',{href:i.link,target:'_blank',rel:'noopener noreferrer',textContent:i.rede+': '+i.link.replace('https://','')})))),
+    el('p',{className:'fraco'},'Dados do YouTube. ',el('a',{href:'https://www.youtube.com/t/terms',target:'_blank',rel:'noopener noreferrer',textContent:'Termos do YouTube'}),' · ',el('a',{href:'https://policies.google.com/privacy',target:'_blank',rel:'noopener noreferrer',textContent:'Privacidade do Google'}))];
+}
+function inspiracoes(){
+  if(!dados.marcas)return [];
+  const campo=el('input',{placeholder:'Cole um link do Instagram, TikTok ou YouTube',value:recebido,className:'larga'});campo.setAttribute('aria-label','Link da inspiração');
+  campo.oninput=()=>{recebido=campo.value};
+  const guardar=async marcas=>{
+    const link=campo.value;if(!link)return avisar('Cole um link primeiro.');
+    recebido='';if(!await enviar('/api/inspiracao',{link,marcas},'Guardado. Aprendi mais um pouco.'))recebido=link;
+  };
+  const fichas=(ativas,aoClicar)=>el('div',{className:'linha'},...Object.entries(dados.marcas).map(([k,t])=>{const b=el('button',{textContent:t,onclick:()=>aoClicar(k)});b.setAttribute('aria-pressed',ativas.includes(k));return b}));
+  const top=(chave,nomes)=>Object.entries(dados.pontos[chave]||{}).filter(x=>x[1]>.1&&nomes[x[0]]).sort((a,b)=>b[1]-a[1]).slice(0,2).map(x=>nomes[x[0]]).join(', ');
+  const climas={...dados.marcas,humor:'Frases engraçadas',ousado:'Frases ousadas',misterio:'Frases de mistério',emocao:'Frases emocionadas',arte:'Frases sobre a arte',aleatorio:'Frases sem sentido',real:'Fatos do seu vídeo',minha:'Suas próprias frases',moda:'Modas do momento'};
+  const evito=Object.entries({...dados.nomes,tom:climas}).filter(([k])=>['formato','estilo','visual','ritmo','tom'].includes(k)).flatMap(([k,nomes])=>Object.entries(dados.pontos[k]||{}).filter(x=>x[1]<-.35&&nomes[x[0]]).map(x=>[x[1],nomes[x[0]]])).sort((a,b)=>a[0]-b[0]).slice(0,6).map(x=>x[1]);
+  const aprendi=[['Formato',top('formato',dados.nomes.formato)],['Clima',top('tom',climas)],['Visual',top('visual',dados.nomes.visual)],['Letra',top('estilo',dados.nomes.estilo)],['Ritmo',top('ritmo',dados.nomes.ritmo)],['Jeito de contar',top('modelo',dados.nomes.modelo)],['Evito',evito.join(', ')]].filter(x=>x[1]);
+  return [duelo(),el('h2',{textContent:'O que aprendi até agora'}),
+    aprendi.length?el('ul',{},...aprendi.map(([a,b])=>el('li',{textContent:a+': '+b}))):el('p',{className:'fraco',textContent:'Ainda nada. Comece tocando em uma das duas acima.'}),
+    el('h2',{textContent:'O que chamou sua atenção'}),el('p',{className:'fraco',textContent:'Cole o link de algo que você curtiu e toque no motivo. Se não souber dizer o porquê, só guarde.'}),
+    el('div',{className:'cartao'},campo,el('h3',{textContent:'O que pegou você?'}),fichas([],k=>guardar([k])),el('p',{},el('button',{textContent:'Só guardar',onclick:()=>guardar([])}))),
+    ...dados.inspiracoes.map(i=>el('div',{className:'cartao'},el('a',{href:i.link,target:'_blank',rel:'noopener noreferrer',textContent:i.rede+': '+i.link.replace('https://','')}),
+      el('p',{className:'fraco',textContent:'Pode marcar mais de um motivo.'}),fichas(i.marcas,k=>enviar('/api/inspiracao',{link:i.link,marcas:i.marcas.includes(k)?i.marcas.filter(x=>x!==k):[...i.marcas,k]},'Guardado')),
+      el('p',{},el('button',{textContent:'Tirar da lista',onclick:()=>enviar('/api/inspiracao',{link:i.link,tirar:true},'Tirado da lista')}))))];
+}
+function referencias(){
+  const campo=el('input',{placeholder:'@perfil ou link do Instagram',size:34});campo.setAttribute('aria-label','Perfil ou link');
+  const add=el('button',{textContent:'Adicionar'});
+  const f=el('form',{className:'linha'},campo,add);
+  f.onsubmit=e=>{e.preventDefault();enviar('/api/referencia',{link:campo.value},'Referência guardada')};
+  const lista=t=>el('ul',{},...dados.referencias.filter(r=>r.tipo===t).map(r=>el('li',{},el('a',{href:r.link,target:'_blank',rel:'noopener noreferrer',textContent:t==='perfil'?'@'+r.link.split('/')[3]:r.link}))));
+  return [...inspiracoes(),el('h2',{textContent:'Quem você admira'}),el('p',{className:'fraco',textContent:'Os Reels destes perfis que mais se destacam aparecem em Em alta e servem de base para os seus Reels. Só funciona com contas profissionais.'}),f,
+    el('h3',{textContent:'Perfis'}),lista('perfil'),el('h3',{textContent:'Publicações'}),lista('publicacao')];
+}
+function desenhar(sozinho=false){
+  desenharTopo();mostrarTarefas();$('casa-nome').textContent=dados.casa_nome||'';
+  const c=$('conteudo');
+  if(aba==='reels'){
+    const novos=reels(sozinho===true);
+    // trocar so o que mudou: tirar e por de volta o mesmo video faria ele piscar
+    if(novos.includes(cartaoReel.no)&&c.contains(cartaoReel.no)){const meio=novos.indexOf(cartaoReel.no);[...c.childNodes].forEach(n=>n!==cartaoReel.no&&n.remove());cartaoReel.no.before(...novos.slice(0,meio));cartaoReel.no.after(...novos.slice(meio+1));return}
+    return c.replaceChildren(...novos);
+  }
+  if(aba==='editor')return editor(c);
+  if(aba==='artes'){if(!c.querySelector('.atelie'))abrirArtes(c);return}
+  if(aba==='marca'){if(!c.querySelector('.marca'))abrirMarca(c);return}
+  if(aba==='agenda')return c.replaceChildren(...agenda());
+  if(aba==='inicio')return c.replaceChildren(...inicio());
+  if(aba==='biblioteca')return c.replaceChildren(...biblioteca());
+  if(aba==='publicar')return c.replaceChildren(...publicar());
+  if(aba==='canais')return c.replaceChildren(...canais());
+  if(aba==='comentarios')return c.replaceChildren(...(dados.instagram?.ligado&&dados.instagram.conta?comentarios():[el('p',{textContent:'Conecte o Instagram para ver os comentários.'}),el('button',{textContent:'Ver as redes',onclick:()=>irPara('canais')})]));
+  if(aba==='resultados')return c.replaceChildren(...resumoDeMetricas(),...resultados(),...postsDoTikTok());
+  if(aba==='alta')return c.replaceChildren(...alta());
+  if(aba==='perfil')return c.replaceChildren(...perfil());
+  if(aba==='refs')return c.replaceChildren(...referencias());
+  c.replaceChildren(...trabalhos());
+  if(dados.pausados.length)c.append(el('p',{className:'fraco',textContent:'Pausados até confirmar o consentimento: '+dados.pausados.join(', ')}));
+}
+async function carregar(forcar){
+  try{
+    const r=await fetch('/api/estado');const texto=await r.text();if(!r.ok)throw Error();
+    conexao(true);if(!relogioTarefas||!tarefas.length)verTarefas();
+    if(texto===ultimo)return;
+    const ocupado=['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)||(aba!=='editor'&&[...document.querySelectorAll('video')].some(v=>!v.paused));
+    if(!forcar&&ocupado)return;
+    const tempos={};document.querySelectorAll('video').forEach(v=>tempos[v.getAttribute('src')]=v.currentTime);
+    ultimo=texto;dados=JSON.parse(texto);acompanharNuvem();desenhar(!forcar);if(aba==='editor')return;
+    document.querySelectorAll('video').forEach(v=>{const t=tempos[v.getAttribute('src')];if(t)v.currentTime=t});
+  }catch(e){console.error(e);conexao(false)}
+}
+window.addEventListener('popstate',()=>irPara(location.hash.slice(1),false));
+if(TELAS[location.hash.slice(1)])aba=location.hash.slice(1);
+if(location.pathname==='/compartilhar'){
+  const q=new URLSearchParams(location.search);
+  recebido=([q.get('link'),q.get('texto'),q.get('titulo')].join(' ').match(/https:\/\/\S+/)||[''])[0];
+  aba='refs';history.replaceState(null,'','/#refs');
+}
+if(new URLSearchParams(location.search).get('aba')==='resultados'){aba='canais';conectarAberto=true;history.replaceState(null,'','/#canais')}
+carregar(true);setInterval(()=>document.hidden||carregar(),4000);document.addEventListener('visibilitychange',()=>document.hidden||carregar());
+</script>
+</body>
+</html>
